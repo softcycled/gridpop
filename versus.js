@@ -16,7 +16,7 @@ const G=window.Gridpop;
 const $=id=>document.getElementById(id);
 const PEER_SRC='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
 const PEER_SRI='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
-const PROTO=2;                      // bump when messages change; mismatched versions refuse to play
+const PROTO=3;                      // bump when messages or the piece generator change; mismatched versions refuse to play
 const PRE='gridpop-room-';          // namespaces our room ids on the shared PeerJS server
 const ROUND=180;                    // seconds per round
 const COUNT_MS=2100;                // the 3, 2, 1 countdown (700 ms each)

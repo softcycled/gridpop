@@ -8,8 +8,10 @@ A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill
 
 - `index.html`: page layout
 - `style.css`: look and animations
-- `game.js`: the game (pieces, placing, clearing, scoring, drag and drop, keyboard, sound, saving)
-- `versus.js`: online 1v1 over PeerJS (WebRTC); no server of its own
+- `engine.js`: the rules and the piece generator, shared by the game, the 1v1 replay check and the simulation
+- `game.js`: the game screen (drag and drop, keyboard, sound, saving)
+- `versus.js`: online 1v1 over PeerJS (WebRTC); no server of its own. Players send moves, each side replays the other's moves to score them, and the block seed is made from both players' secrets
+- `tools/simulate.js`: piece-generator balance simulation (`node tools/simulate.js 2000`); not deployed
 
 No build step: open `index.html` in a browser to play locally.
 

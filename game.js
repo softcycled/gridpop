@@ -1,20 +1,7 @@
 /* Gridpop: the solo game, plus the hooks versus.js drives for 1v1 (window.Gridpop). */
 {
-const N=8;
-const COLS=['#ff4d5e','#ff9f1c','#ffd23f','#3ddc84','#2ec4f1','#4d7cff','#b45cff'];
-const sq=(h,w)=>{const a=[];for(let r=0;r<h;r++)for(let c=0;c<w;c++)a.push([r,c]);return a};
-const S=[
-  [[0,0]],
-  sq(1,2),sq(2,1),sq(1,3),sq(3,1),sq(1,4),sq(4,1),sq(1,5),sq(5,1),
-  sq(2,2),sq(3,3),sq(2,3),sq(3,2),
-  [[0,0],[1,0],[1,1]],[[0,0],[0,1],[1,0]],[[0,0],[0,1],[1,1]],[[0,1],[1,0],[1,1]],
-  [[0,0],[1,0],[2,0],[2,1]],[[0,0],[0,1],[0,2],[1,0]],[[0,0],[0,1],[1,1],[2,1]],[[0,2],[1,0],[1,1],[1,2]],
-  [[0,1],[1,1],[2,1],[2,0]],[[0,0],[1,0],[1,1],[1,2]],[[0,0],[0,1],[1,0],[2,0]],[[0,0],[0,1],[0,2],[1,2]],
-  [[0,0],[0,1],[0,2],[1,1]],[[0,1],[1,0],[1,1],[1,2]],[[0,0],[1,0],[1,1],[2,0]],[[0,1],[1,0],[1,1],[2,1]],
-  [[0,1],[0,2],[1,0],[1,1]],[[0,0],[0,1],[1,1],[1,2]],[[0,0],[1,0],[1,1],[2,1]],[[0,1],[1,0],[1,1],[2,0]],
-  [[0,0],[1,0],[2,0],[2,1],[2,2]],[[0,0],[0,1],[0,2],[1,0],[2,0]],[[0,0],[0,1],[0,2],[1,2],[2,2]],[[0,2],[1,2],[2,0],[2,1],[2,2]]
-];
-const D=S.map(s=>({h:Math.max(...s.map(p=>p[0]))+1,w:Math.max(...s.map(p=>p[1]))+1}));
+const E=window.GridpopEngine;   // engine.js: shapes, rules and the piece generator
+const{N,COLS,S,D,fits,anyFit,scan,lineCells,deal,applyMove,newVs}=E;
 const $=id=>document.getElementById(id);
 const bd=$('board'),tray=$('tray'),frame=$('frame'),over=$('over');
 const scoreEl=$('score'),bestEl=$('best'),undoBtn=$('undo'),sndBtn=$('snd');
@@ -27,52 +14,9 @@ let mode='solo',locked=false,soloSt=null;
 for(let i=0;i<N*N;i++){const d=document.createElement('div');d.className='cell';d.dataset.i=i;bd.appendChild(d)}
 const cells=[...bd.children];
 
-/* rules */
-const fits=(b,s,r,c)=>s.every(([y,x])=>{const rr=r+y,cc=c+x;return rr>=0&&cc>=0&&rr<N&&cc<N&&b[rr*N+cc]<0});
-const anyFit=(b,s)=>{for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(fits(b,s,r,c))return true;return false};
-const scan=b=>{const rows=[],cols=[];for(let k=0;k<N;k++){let fr=true,fc=true;for(let j=0;j<N;j++){if(b[k*N+j]<0)fr=false;if(b[j*N+k]<0)fc=false}if(fr)rows.push(k);if(fc)cols.push(k)}return{rows,cols}};
-const lineCells=({rows,cols})=>{const set=new Set();rows.forEach(r=>{for(let c=0;c<N;c++)set.add(r*N+c)});cols.forEach(c=>{for(let r=0;r<N;r++)set.add(r*N+c)});return set};
-const rnd=n=>Math.floor(Math.random()*n);
-const newPiece=()=>({s:rnd(S.length),c:rnd(COLS.length)});
-/* versus: both players draw block sets from the same seed, so they get identical blocks */
-const seeded=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
-
-/* the rules engine: pure functions of a state object, shared by your own game and by
-   versus.js, which replays the friend's moves with it to check them */
-function deal(s){
-  if(s.seed!=null){   // versus: set n comes from the shared seed, never from the board
-    const r=seeded((s.seed+s.n*7919)|0);s.n++;
-    s.t=[0,1,2].map(()=>({s:Math.floor(r()*S.length),c:Math.floor(r()*COLS.length)}));
-    return;
-  }
-  let t;
-  for(let k=0;k<40;k++){t=[newPiece(),newPiece(),newPiece()];if(t.some(p=>anyFit(s.b,S[p.s])))break}
-  s.t=t;
-}
-function applyMove(s,i,r,c){
-  if(!Number.isInteger(i)||!Number.isInteger(r)||!Number.isInteger(c))return null;
-  const p=s.t[i];if(!p)return null;
-  const sh=S[p.s];
-  if(!fits(s.b,sh,r,c))return null;
-  sh.forEach(([y,x])=>s.b[(r+y)*N+c+x]=p.c);
-  let gain=sh.length;
-  const sc=scan(s.b),lines=sc.rows.length+sc.cols.length,hit=lineCells(sc),old={};
-  hit.forEach(k=>{old[k]=s.b[k]});
-  if(lines){
-    s.combo++;s.miss=0;
-    gain+=10*lines*lines*s.combo;
-    hit.forEach(k=>s.b[k]=-1);
-  }else{s.miss++;if(s.miss>=3)s.combo=0}
-  s.sc+=gain;
-  s.t[i]=null;
-  if(s.t.every(q=>!q))deal(s);
-  s.over=!s.t.some(q=>q&&anyFit(s.b,S[q.s]));
-  return{gain,lines,hit,old};
-}
-const newVs=seed=>{const s={b:Array(N*N).fill(-1),t:[],sc:0,best:0,best0:0,combo:0,miss:0,over:false,seed:seed>>>0,n:0};deal(s);return s};
 function fresh(){
   const best=st?Math.max(st.best,st.sc):0;
-  st={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false};
+  st={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false,n:0,deck:[]};
   deal(st);
 }
 function demo(best){
@@ -80,7 +24,7 @@ function demo(best){
   const put=(r,c,k)=>b[r*N+c]=k;
   [0,1,2,3,4,5].forEach(c=>put(7,c,[2,4,2,0,5,3][c]));
   [[6,0,4],[6,1,2],[6,2,5],[6,5,1],[6,7,3],[5,0,2],[5,1,6],[5,6,3],[5,7,3],[4,0,5],[4,7,0],[3,7,0],[2,3,1],[2,4,1]].forEach(a=>put(...a));
-  return{b,t:[{s:1,c:1},{s:9,c:6},{s:25,c:4}],sc:0,best,best0:best,combo:0,miss:0,over:false};
+  return{b,t:[{s:1,c:1},{s:9,c:6},{s:25,c:4}],sc:0,best,best0:best,combo:0,miss:0,over:false,n:1,deck:[]};
 }
 
 /* saved games come from storage or a hot reload: check them before trusting them */
@@ -91,7 +35,9 @@ function norm(v){
   const sc=Math.floor(v.sc),best=Math.max(Math.floor(Number(v.best))||0,sc);
   return{b:v.b.slice(),t:v.t.map(p=>p&&{s:p.s,c:p.c}),sc,best,
     best0:Number.isFinite(v.best0)?v.best0:(sc>=best?0:best),
-    combo:Math.max(0,v.combo|0),miss:Math.max(0,v.miss|0),over:!!v.over};
+    combo:Math.max(0,v.combo|0),miss:Math.max(0,v.miss|0),over:!!v.over,
+    n:Number.isInteger(v.n)&&v.n>=0?v.n:0,
+    deck:Array.isArray(v.deck)&&v.deck.length<=200&&v.deck.every(f=>E.FAMS.includes(f))?v.deck.slice():[]};
 }
 function load(){
   for(const k of [KEY,OLD_KEY]){
