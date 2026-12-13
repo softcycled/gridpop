@@ -187,6 +187,31 @@ async function arm(w){
   log(ok&&$a('roomCode').textContent===code,'link: host came back under the same code '+code+' and the friend got in ('+$b2('vsStatus').textContent+')');
   $a('leave').click();
   await until(()=>$a('vsBar').hidden&&$b2('vsBar').hidden,8000);
+
+  /* ---------- invite link while the host's page is frozen ----------
+     A paused page often keeps its socket, so the server still lists the room and hands the friend's request
+     to a page that cannot answer: the friend gets no "no room" error at all. When the host switches back,
+     the browser drops that stale socket. The friend has the game open already and pastes the link into it,
+     with a full stop picked up from the chat. */
+  const wsP=a.WebSocket.prototype,onm=Object.getOwnPropertyDescriptor(wsP,'onmessage'),sendWs=wsP.send;
+  Object.defineProperty(wsP,'onmessage',{configurable:true,get(){return onm.get.call(this)},set(fn){a.__ws=this;onm.set.call(this,fn&&(ev=>{if(!a.__frozen)fn(ev)}))}});
+  wsP.send=function(...x){if(!a.__frozen)return sendWs.apply(this,x)};
+  $a('vsBtn').click();$a('create').click();
+  ok=await until(()=>/^[A-Z0-9]{5}$/.test($a('roomCode').textContent)&&!$a('vsWait').hidden&&$a('roomCode').textContent!==code,30000);
+  const code2=$a('roomCode').textContent;
+  a.__frozen=true;                                  // the host switches apps; the page stops answering
+  b2.location.hash=code2.toLowerCase()+'.';         // pasted into the friend's open game, no reload
+  const joining=await until(()=>!$b2('vsDlg').hidden&&$b2('joinCode').value===code2,5000);
+  log(ok&&joining,'link: a link opened in a tab that already has the game joins without a reload ("'+$b2('joinCode').value+'")');
+  const stuck=await until(()=>/Still trying/.test($b2('vsStatus').textContent),30000);
+  log(stuck,'link: guest keeps trying when the room never answers ("'+$b2('vsStatus').textContent+'")');
+  a.__frozen=false;a.__ws.close();                  // the host switches back; the browser drops the stale socket
+  ad.dispatchEvent(new a.Event('visibilitychange'));
+  ok=await until(()=>vis($a('vsBar'))&&vis($b2('vsBar')),40000);
+  log(ok&&$a('roomCode').textContent===code2,'link: host came back from a frozen page under the same code '+code2+' and the friend got in ('+$b2('vsStatus').textContent+')');
+  Object.defineProperty(wsP,'onmessage',onm);wsP.send=sendWs;
+  $a('leave').click();
+  await until(()=>$a('vsBar').hidden&&$b2('vsBar').hidden,8000);
   log(errs.length===0,'no script errors'+(errs.length?': '+errs.join(' | '):''));
   await report();
 })();

@@ -162,13 +162,17 @@ function joinTry(code,my,n,until){
   };
   const dial=()=>{
     if(my!==op||p!==peer||failed||p.destroyed)return;
-    const old=conn,k=++knock;
-    conn=p.connect(PRE+code,{reliable:true});   // replaced before the old one closes, so its close is ignored as stale
-    wire(conn);
+    const old=conn,k=++knock,c=p.connect(PRE+code,{reliable:true});
+    if(!c)return;                                // the peer lost the server; its error event handles that
+    conn=c;wire(c);                              // replaced before the old one closes, so its close is ignored as stale
     if(old)try{old.close()}catch(e){}
     setTimeout(()=>{
       // only if nothing more specific has been said about this attempt
-      if(my===op&&p===peer&&!failed&&k===knock&&!(conn&&conn.open))say('Could not connect to your friend. One of your networks may block direct connections (common on school or office wifi); try mobile data or another network.');
+      if(my!==op||p!==peer||failed||k!==knock||(conn&&conn.open))return;
+      // No answer and no "no room" either: the server may still list a room whose page is paused, and the
+      // request went to a page that cannot answer. Knock again, so it gets through once the friend is back.
+      if(Date.now()<until){say('Still trying to reach your friend… Their game needs to be open: if they left it to send you the link, they need to switch back to it.');dial();return}
+      say('Could not connect to your friend. One of your networks may block direct connections (common on school or office wifi); try mobile data or another network.');
     },JOIN_TIMEOUT);
   };
   setTimeout(()=>{
@@ -394,10 +398,17 @@ document.addEventListener('visibilitychange',()=>{
   try{p.reconnect()}catch(e){}
 });
 
-/* opened from an invite link like …/#K7Q2M */
-const h=location.hash.slice(1).toUpperCase();
-if(/^[A-Z0-9]{5}$/.test(h)){
+/* opened from an invite link like …/#K7Q2M, also when pasted into a tab that already has the game
+   (only the hash changes, so the page does not reload); punctuation picked up from a chat is ignored */
+function fromLink(){
+  let h=location.hash.slice(1);
+  try{h=decodeURIComponent(h)}catch(e){}       // a mangled link must not stop the game loading
+  h=h.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(h.length!==5)return;
   try{history.replaceState(null,'',location.href.split('#')[0])}catch(e){}
+  if(phase!=='idle')return;              // mid-match: do not drop the friend being played
   openDlg();$('joinCode').value=h;join(h);
 }
+fromLink();
+window.addEventListener('hashchange',fromLink);
 }
