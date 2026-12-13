@@ -12,8 +12,21 @@ A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill
 - `game.js`: the game screen (drag and drop, keyboard, sound, saving)
 - `versus.js`: online 1v1 over PeerJS (WebRTC); no server of its own. Players send moves, each side replays the other's moves to score them, and the block seed is made from both players' secrets
 - `tools/simulate.js`: piece-generator balance simulation (`node tools/simulate.js 2000`); not deployed
+- `tools/e2e/`: end-to-end test of solo play and online 1v1, including cheating attempts; not deployed
 
 No build step: open `index.html` in a browser to play locally.
+
+## Testing
+
+Needs Node and Edge or Chrome (found automatically). The test opens two copies of the game in a headless browser and plays real 1v1 matches between them over the PeerJS cloud: solo play, joining, identical blocks, live scores, rematches, leaving, and one side sending a fake score, an illegal move, a late move and a swapped seed.
+
+```
+node tools/e2e/run.js                                         # the files in this folder
+node tools/e2e/run.js --live=https://gridpop-five.vercel.app  # what is deployed
+node tools/e2e/run.js --browser="C:/path/to/chrome.exe"       # pick the browser (or set BROWSER)
+```
+
+It prints one PASS or FAIL line per check and exits 0 only when every check passes. A run takes about 20 to 40 seconds; it needs the internet, because matchmaking goes through the free PeerJS server.
 
 ## Deploying
 

@@ -14,7 +14,8 @@
 {
 const G=window.Gridpop;
 const $=id=>document.getElementById(id);
-const PEER_SRC='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+// two CDNs serve the byte-identical file, so the one integrity hash covers both
+const PEER_SRCS=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'];
 const PEER_SRI='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
 const PROTO=3;                      // bump when messages or the piece generator change; mismatched versions refuse to play
 const PRE='gridpop-room-';          // namespaces our room ids on the shared PeerJS server
@@ -23,6 +24,8 @@ const COUNT_MS=2100;                // the 3, 2, 1 countdown (700 ms each)
 const LATE=2000;                    // ms allowed for network delay after time is up
 const EARLY=1000;                   // ms a friend's first move may arrive before our own Go
 const JOIN_TIMEOUT=15000,HELLO_TIMEOUT=6000;
+const OPEN_TIMEOUT=8000;             // the free matchmaking server sometimes hangs instead of failing
+const RETRIES=4;                     // its outages are short: retry this many times, waiting 1 s, 2 s, 3 s, 4 s
 const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const app=document.querySelector('.app'),dlg=$('vsDlg'),hint=$('hint'),HINT=hint.textContent;
 const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),resEl=$('vsOver'),rematchBtn=$('rematch'),noteEl=$('vsNote');
@@ -49,14 +52,17 @@ const seedOf=async(hostS,guestS,n)=>parseInt((await sha(hostS+':'+guestS+':'+n))
 const isSecret=s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
 const isHash=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
 
+const loadFrom=src=>new Promise((ok,fail)=>{
+  const s=document.createElement('script');
+  s.src=src;s.integrity=PEER_SRI;s.crossOrigin='anonymous';
+  s.onload=()=>window.Peer?ok():fail();
+  s.onerror=()=>{s.remove();fail()};
+  document.head.appendChild(s);
+});
 function loadPeer(){
   if(window.Peer)return Promise.resolve();
-  if(!lib)lib=new Promise((ok,fail)=>{
-    const s=document.createElement('script');
-    s.src=PEER_SRC;s.integrity=PEER_SRI;s.crossOrigin='anonymous';
-    s.onload=ok;s.onerror=()=>{lib=null;s.remove();fail()};
-    document.head.appendChild(s);
-  });
+  if(!lib)lib=PEER_SRCS.reduce((p,src)=>p.catch(()=>loadFrom(src)),Promise.reject())
+    .catch(e=>{lib=null;throw e});     // a later click tries both again
   return lib;
 }
 async function ready(){
@@ -93,12 +99,14 @@ async function create(tries=0){
   teardown();host=true;
   const code=newCode();
   const p=peer=new Peer(PRE+code);
-  p.on('open',()=>{
+  let shown=false,rec=0;
+  p.on('open',()=>{           // also fires again after a successful reconnect
     if(p!==peer)return;
+    rec=0;
     $('vsMenu').hidden=true;$('vsWait').hidden=false;
     $('roomCode').textContent=code;
     say('Waiting for your friend to join…');
-    $('copyLink').focus();
+    if(!shown){shown=true;$('copyLink').focus()}
   });
   p.on('connection',c=>{
     if(p!==peer)return;
@@ -106,30 +114,68 @@ async function create(tries=0){
     if(conn)try{conn.close()}catch(e){}      // replace an attempt that never opened
     conn=c;wire(c);
   });
+  setTimeout(()=>{
+    if(my!==op||p!==peer||shown)return;
+    if(tries<RETRIES){say('The matchmaking server did not answer. Retrying…');create(tries+1)}
+    else say(errText({type:'network'}));
+  },OPEN_TIMEOUT);
   // the matchmaking link can drop while waiting; reconnect so the code keeps working
   p.on('disconnected',()=>{if(p===peer&&!p.destroyed)try{p.reconnect()}catch(e){}});
   p.on('error',err=>{
     if(p!==peer)return;
     if(err.type==='unavailable-id'&&tries<3){create(tries+1);return}
+    if(phase!=='idle')return;              // a match connection does not need the matchmaking server
+    if(serverTrouble(err)){
+      if(!shown&&tries<RETRIES){say('The matchmaking server did not answer. Retrying…');setTimeout(()=>{if(my===op)create(tries+1)},1000*(tries+1));return}
+      if(shown&&rec<3){
+        rec++;say('Lost the matchmaking server. Reconnecting so your code keeps working…');
+        setTimeout(()=>{if(p===peer&&!p.destroyed&&p.disconnected)try{p.reconnect()}catch(e){}},1000*rec);
+        return;
+      }
+    }
     say(errText(err));
   });
 }
+/* the free PeerJS server sometimes drops a browser; these errors are worth a retry */
+const serverTrouble=err=>['network','server-error','socket-error','socket-closed'].includes(err.type);
 async function join(raw){
   const code=String(raw).toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(code.length!==5){say('Room codes are 5 letters and numbers.');return}
   const my=++op;
   say('Joining room '+code+'…');
   if(!await ready()||my!==op)return;
-  teardown();host=false;
+  host=false;
+  joinTry(code,my,1);
+}
+function joinTry(code,my,n){
+  if(my!==op)return;
+  teardown();
   const p=peer=new Peer();
+  let failed=false,opened=false;
+  const retry=why=>{
+    failed=true;
+    if(n<=RETRIES){say(why+' Retrying ('+n+' of '+RETRIES+')…');setTimeout(()=>joinTry(code,my,n+1),1000*n);return true}
+    return false;
+  };
+  setTimeout(()=>{
+    if(my!==op||p!==peer||opened||failed)return;
+    if(!retry('The matchmaking server did not answer.'))say(errText({type:'network'}));
+  },OPEN_TIMEOUT);
   p.on('open',()=>{
     if(p!==peer)return;
+    opened=true;
     conn=p.connect(PRE+code,{reliable:true});
     wire(conn);
   });
-  p.on('error',err=>{if(p===peer)say(errText(err))});
+  p.on('error',err=>{
+    if(p!==peer||failed||(conn&&conn.open))return;
+    if(serverTrouble(err)&&retry('The matchmaking server dropped the connection.'))return;
+    failed=true;
+    say(errText(err));
+  });
   setTimeout(()=>{
-    if(my===op&&p===peer&&!(conn&&conn.open))say('Could not connect to your friend. One of your networks may block direct connections (common on school or office wifi); try mobile data or another network.');
+    // only if nothing more specific has been said about this attempt
+    if(my===op&&p===peer&&!failed&&!(conn&&conn.open))say('Could not connect to your friend. One of your networks may block direct connections (common on school or office wifi); try mobile data or another network.');
   },JOIN_TIMEOUT);
 }
 function wire(c){

@@ -1,0 +1,168 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<iframe id="a" src="/index.html" width="420" height="820"></iframe>
+<iframe id="b" src="/index.html" width="420" height="820"></iframe>
+<script>
+const out=[];let fails=0;
+const log=(ok,msg)=>{const l=(ok?'PASS ':'FAIL ')+msg;out.push(l);if(!ok)fails++;fetch('/__log',{method:'POST',body:l})};
+const step=m=>fetch('/__log',{method:'POST',body:'.. '+m});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn,ms=20000){const t=Date.now();while(Date.now()-t<ms){try{if(fn())return true}catch(e){}await wait(100)}return false}
+const report=()=>fetch('/__result',{method:'POST',body:out.join('\n')+'\n'+(fails?fails+' FAILED':'ALL PASSED')});
+window.onerror=m=>{out.push('HARNESS ERROR '+m);report()};
+window.addEventListener('unhandledrejection',e=>{out.push('HARNESS REJECTION '+(e.reason&&e.reason.stack||e.reason));report()});
+
+/* Turns a frame into a "modified client": records what it sends, can rewrite messages
+   (w.__tamper) and can send raw forged messages (w.__raw) on its live connection.
+   PeerJS comes from the game's own loader, so the test runs exactly what players get. */
+async function arm(w){
+  if(!await until(()=>w.Peer,30000))return false;
+  w.__sent=[];w.__errors=[];
+  // messages are rebuilt inside the frame, as a cheater typing in their own console would
+  const local=o=>w.JSON.parse(JSON.stringify(o));
+  const wrap=c=>{const ce=c.emit;c.emit=function(ev,...x){if(ev==='error')w.__errors.push('connection: '+(x[0]&&(x[0].type||x[0].message)));return ce.call(this,ev,...x)};const raw=c.send.bind(c);w.__raw=m=>raw(local(m));c.send=m=>{w.__sent.push(m);const t=w.__tamper?w.__tamper(m):m;if(t)raw(local(t))};return c};
+  const P=w.Peer.prototype,oc=P.connect,oe=P.emit;
+  P.connect=function(...a){return wrap(oc.apply(this,a))};
+  P.emit=function(ev,...a){
+    // w.__dropOpens: pretend the matchmaking server dropped us instead of opening, that many times
+    if(ev==='open'&&w.__dropOpens>0){w.__dropOpens--;return oe.call(this,'error',Object.assign(new w.Error('simulated server drop'),{type:'network'}))}
+    if(ev==='connection')wrap(a[0]);if(ev==='error'||ev==='disconnected')w.__errors.push('peer '+ev+': '+(a[0]&&(a[0].type||a[0].message)||''));return oe.call(this,ev,...a)};
+  return true;
+}
+
+(async()=>{
+  step('harness started');
+  const A=document.getElementById('a'),B=document.getElementById('b');
+  const booted=f=>{try{return f.contentWindow.location.pathname==='/index.html'&&f.contentDocument.readyState==='complete'&&f.contentDocument.querySelectorAll('#tray .slot').length===3}catch(e){return false}};
+  // the page waits for its Google Fonts stylesheet, which is sometimes slow
+  if(!await until(()=>booted(A)&&booted(B),40000)){log(false,'game pages loaded (still waiting after 40 s)');await report();return}
+  const a=A.contentWindow,ad=A.contentDocument;
+  const errs=[];a.addEventListener('error',e=>errs.push('A: '+e.message));
+  const key=(w,k)=>w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:k,bubbles:true}));
+  const sc=d=>+d.getElementById('score').textContent;
+  const vis=el=>!el.hidden;
+  // place any available block in the first corner where it fits; true if the score went up
+  const placeAny=(w,d)=>{const s0=sc(d);for(const k of ['1','2','3']){key(w,k);for(const [v,hz] of [['ArrowUp','ArrowLeft'],['ArrowDown','ArrowRight'],['ArrowUp','ArrowRight'],['ArrowDown','ArrowLeft']]){for(let i=0;i<7;i++){key(w,v);key(w,hz)}key(w,'Enter');if(sc(d)>s0)return true}key(w,'Escape')}return false};
+  const $a=id=>ad.getElementById(id);
+
+  /* ---------- solo ---------- */
+  log(ad.querySelectorAll('.cell.f').length===20,'solo: demo board shows 20 blocks');
+  key(a,'1');for(let i=0;i<7;i++)key(a,'ArrowDown');for(let i=0;i<6;i++)key(a,'ArrowRight');
+  log(ad.querySelectorAll('.cell.hl').length===8,'solo: preview highlights the row it would clear');
+  key(a,'Enter');
+  log(sc(ad)===12,'solo: domino completes the bottom row, score 2 + 10 = '+sc(ad));
+  $a('undo').click();
+  log(sc(ad)===0&&ad.querySelectorAll('.cell.f').length===20,'solo: undo restores score and board');
+  a.localStorage.setItem('gridpop.v1','{"st":{"b":[1,2],"t":"x"}}');
+  B.src='/index.html?r=1';
+  await wait(300);await until(()=>booted(B)&&B.contentWindow.location.search==='?r=1',8000);
+  const b=B.contentWindow,bd=B.contentDocument,$b=id=>bd.getElementById(id);
+  b.addEventListener('error',e=>errs.push('B: '+e.message));
+  log(bd.querySelectorAll('#tray .slot').length===3,'solo: corrupt save is ignored, game still boots');
+  log(!ad.querySelector('script[src*="peerjs"]'),'perf: PeerJS not downloaded for solo play');
+
+  /* ---------- connect ---------- */
+  // the host's first CDN is made to fail, so the game must fall back to the second one
+  let blockedCdn=0;const head=ad.head,append=head.appendChild;
+  head.appendChild=function(n){if(n.tagName==='SCRIPT'&&/unpkg\.com/.test(n.src)){blockedCdn++;n.src='https://unpkg.invalid/peerjs.min.js'}return append.call(this,n)};
+  $a('vsBtn').click();$a('create').click();
+  const gotCode=await until(()=>/^[A-Z0-9]{5}$/.test($a('roomCode').textContent),70000);
+  log(gotCode,'vs: host got room code '+$a('roomCode').textContent+' ('+$a('vsStatus').textContent+')');
+  if(!gotCode){await report();return}
+  log(!!ad.querySelector('script[src*="peerjs"][integrity]'),'vs: PeerJS loaded on demand with an integrity hash');
+  log(blockedCdn===1&&!!ad.querySelector('script[src*="cdn.jsdelivr.net"][integrity]'),'vs: PeerJS fell back to the second CDN when the first failed');
+  $b('vsBtn').click();                     // the guest opens 1v1 as a player would, which starts its download
+  if(!await arm(a)||!await arm(b)){log(false,'vs: PeerJS loaded in both game windows');await report();return}
+  $b('joinCode').value=$a('roomCode').textContent.toLowerCase();
+  b.__dropOpens=1;let sawRetry='';
+  const t0=Date.now();
+  $b('joinForm').requestSubmit();
+  const roundStarted=async()=>until(()=>vis($a('vsBar'))&&vis($b('vsBar'))&&!$a('count').hidden&&!$b('count').hidden,15000);
+  const goTime=async()=>until(()=>$a('count').hidden&&$b('count').hidden,6000);
+  let ok=await until(()=>(/Retrying/.test($b('vsStatus').textContent)&&(sawRetry=$b('vsStatus').textContent),vis($a('vsBar')))&&vis($b('vsBar'))&&!$a('count').hidden&&!$b('count').hidden,90000);
+  const secs=((Date.now()-t0)/1000).toFixed(1),errsSeen=[...a.__errors.map(e=>'host '+e),...b.__errors.map(e=>'guest '+e)];
+  log(ok,'vs: versions agreed, seed agreed, both players in the match after '+secs+' s'+(errsSeen.length?' (PeerJS events: '+errsSeen.join('; ')+')':'')+(ok?'':' ('+$b('vsStatus').textContent+')'));
+  log(!!sawRetry,'vs: guest retried after the matchmaking server dropped it ("'+sawRetry+'")');
+  if(!ok){await report();return}
+  const msgs=w=>w.__sent.map(m=>m.t);
+  log(msgs(a).includes('hello')&&msgs(a).includes('commit')&&msgs(a).includes('reveal')&&msgs(b).includes('secret'),'integrity: seed built by commit-reveal ('+msgs(a).join(',')+' / '+msgs(b).join(',')+')');
+  const commit=a.__sent.find(m=>m.t==='commit'),reveal=a.__sent.find(m=>m.t==='reveal');
+  const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(reveal.s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  log(commit.h===h&&commit.h!==reveal.s,'integrity: the commit is the hash of the revealed secret, not the secret itself');
+  const tray1=$a('tray').innerHTML;
+  log(tray1===$b('tray').innerHTML,'vs: both players got identical blocks');
+  key(a,'1');key(a,'Enter');
+  log(sc(ad)===0,'vs: input locked during the countdown');
+
+  /* ---------- round 1: honest ---------- */
+  await goTime();
+  placeAny(a,ad);placeAny(a,ad);
+  placeAny(b,bd);placeAny(b,bd);
+  log(sc(ad)>0&&sc(bd)>0,'round 1: both placed blocks (host '+sc(ad)+', guest '+sc(bd)+')');
+  const mvs=a.__sent.filter(m=>m.t==='mv');
+  log(mvs.length>=1&&mvs.every(m=>!('sc' in m)&&!('b' in m))&&!a.__sent.some(m=>'sc' in m&&m.t!=='done'),'integrity: players send moves, not scores ('+JSON.stringify(mvs[0])+')');
+  ok=await until(()=>+$b('themSc').textContent===sc(ad)&&+$a('themSc').textContent===sc(bd),5000);
+  log(ok,'round 1: each side replays the other\'s moves to the same score (guest sees '+$b('themSc').textContent+', host sees '+$a('themSc').textContent+')');
+  log([...bd.querySelectorAll('#mini i')].filter(i=>i.style.background).length===ad.querySelectorAll('.cell.f').length,'round 1: guest\'s replay of the host board matches it');
+  const realA=a.Date.now.bind(a.Date),realB=b.Date.now.bind(b.Date);
+  a.Date.now=()=>realA()+181000;b.Date.now=()=>realB()+181000;
+  ok=await until(()=>vis($a('vsOver'))&&vis($b('vsOver')),8000);
+  a.Date.now=realA;b.Date.now=realB;
+  const sa=sc(ad),sb=sc(bd),want=sa>sb?['You win!','Your friend wins']:sa<sb?['Your friend wins','You win!']:['It’s a draw','It’s a draw'];
+  log(ok&&$a('vsRes').textContent===want[0]&&$b('vsRes').textContent===want[1],`round 1: time up, results agree (host ${sa} "${$a('vsRes').textContent}", guest ${sb} "${$b('vsRes').textContent}")`);
+  log($a('vsNote').hidden&&$b('vsNote').hidden,'round 1: honest round has no integrity notes');
+  key(a,'1');key(a,'Enter');
+  log(sc(ad)===sa,'round 1: no moves accepted after the round ends');
+
+  /* ---------- round 2: guest cheats with an illegal move and a fake score ---------- */
+  $b('rematch').click();
+  ok=await roundStarted();
+  log(ok&&$a('tray').innerHTML===$b('tray').innerHTML&&$a('tray').innerHTML!==tray1,'round 2: guest rematch, new blocks, identical for both');
+  await goTime();
+  placeAny(b,bd);
+  await until(()=>+$a('themSc').textContent===sc(bd)&&sc(bd)>0,5000);
+  const legit=sc(bd);
+  log(legit>0&&+$a('themSc').textContent===legit,'round 2: host counts the guest\'s legal move ('+legit+')');
+  const last=b.__sent.filter(m=>m.t==='mv').pop();
+  b.__raw({t:'mv',n:last.n,k:last.k+1,i:0,r:-3,c:0});        // block placed off the board
+  placeAny(b,bd);                                              // a real move after it
+  b.__raw({t:'done',n:last.n,sc:99999});                     // fake final score
+  await wait(800);
+  log(sc(bd)>legit,'round 2: cheater\'s own screen shows '+sc(bd));
+  log(+$a('themSc').textContent===legit,'integrity: host ignored the illegal move and everything after it (still '+$a('themSc').textContent+')');
+  a.Date.now=()=>realA()+181000;b.Date.now=()=>realB()+181000;
+  ok=await until(()=>vis($a('vsOver'))&&vis($b('vsOver')),8000);
+  a.Date.now=realA;b.Date.now=realB;
+  log(ok&&+$a('vsThem').textContent===legit,'integrity: host\'s result counts only the legal moves ('+$a('vsThem').textContent+', not 99999)');
+  const note2=$a('vsNote').textContent;
+  log(vis($a('vsNote'))&&note2.includes('breaks the rules')&&note2.includes('claimed 99999'),'integrity: host is told why ("'+note2+'")');
+
+  /* ---------- round 3: guest sends a move after time is up ---------- */
+  $b('rematch').click();
+  ok=await roundStarted();
+  log(ok,'round 3: started');
+  await goTime();
+  placeAny(b,bd);
+  await until(()=>+$a('themSc').textContent===sc(bd)&&sc(bd)>0,5000);
+  const before=sc(bd);
+  a.Date.now=()=>realA()+185000;                             // host's clock: past 3:00 plus the network allowance
+  await wait(400);
+  placeAny(b,bd);                                              // guest still thinks there is time
+  await wait(800);
+  b.Date.now=()=>realB()+181000;
+  ok=await until(()=>vis($a('vsOver'))&&vis($b('vsOver')),8000);
+  a.Date.now=realA;b.Date.now=realB;
+  log(ok&&+$a('vsThem').textContent===before&&sc(bd)>before,'integrity: host did not count the move sent after time ran out (counted '+$a('vsThem').textContent+', guest screen '+sc(bd)+')');
+  log($a('vsNote').textContent.includes('after time ran out'),'integrity: host is told ("'+$a('vsNote').textContent+'")');
+
+  /* ---------- round 4: host swaps its secret after committing ---------- */
+  a.__tamper=m=>m.t==='reveal'?{...m,s:'0'.repeat(32)}:m;
+  $b('rematch').click();
+  ok=await until(()=>$b('vsBar').hidden&&$a('vsBar').hidden,10000);
+  log(ok&&$b('hint').textContent.includes('changed its seed'),'integrity: guest cancels when the host changes its seed ("'+$b('hint').textContent+'")');
+  log($a('hint').textContent.includes('left'),'vs: host is told the match ended ("'+$a('hint').textContent+'")');
+  log(!ad.body.classList.contains('vs')&&!bd.body.classList.contains('vs'),'vs: both back to solo');
+  log(sc(ad)===0&&ad.querySelectorAll('.cell.f').length===20,'vs: host solo game restored as it was');
+  log(errs.length===0,'no script errors'+(errs.length?': '+errs.join(' | '):''));
+  await report();
+})();
+</script></body></html>
