@@ -78,7 +78,8 @@ function drawStats(){
   undoBtn.disabled=!undo||mode==='vs';
 }
 function render(){drawBoard();drawTray();drawStats();pvKey='';if(sel>=0&&kbd)showPv()}
-function setSound(){sndBtn.textContent=mute?'Sound off':'Sound on';sndBtn.setAttribute('aria-pressed',String(!mute))}
+const sndLbl=sndBtn.querySelector('.lbl');
+function setSound(){sndLbl.textContent=mute?'Sound off':'Sound on';sndBtn.classList.toggle('off',mute);sndBtn.setAttribute('aria-pressed',String(!mute))}
 
 /* preview: touches only the cells it marked, not the whole board */
 function clearPv(){for(const el of marked)el.classList.remove('pv','hl','bad');marked=[]}

@@ -25,6 +25,7 @@ async function arm(w){
   P.emit=function(ev,...a){
     // w.__dropOpens: pretend the matchmaking server dropped us instead of opening, that many times
     if(ev==='open'&&w.__dropOpens>0){w.__dropOpens--;return oe.call(this,'error',Object.assign(new w.Error('simulated server drop'),{type:'network'}))}
+    if(ev==='open')w.__peer=this;
     if(ev==='connection')wrap(a[0]);if(ev==='error'||ev==='disconnected')w.__errors.push('peer '+ev+': '+(a[0]&&(a[0].type||a[0].message)||''));return oe.call(this,ev,...a)};
   return true;
 }
@@ -162,6 +163,30 @@ async function arm(w){
   log($a('hint').textContent.includes('left'),'vs: host is told the match ended ("'+$a('hint').textContent+'")');
   log(!ad.body.classList.contains('vs')&&!bd.body.classList.contains('vs'),'vs: both back to solo');
   log(sc(ad)===0&&ad.querySelectorAll('.cell.f').length===20,'vs: host solo game restored as it was');
+
+  /* ---------- invite link while the host is away ----------
+     The host leaves the game to send the link; the browser pauses the page, it drops off the matchmaking
+     server and cannot reconnect until the host switches back. The friend opens the link in that gap. */
+  a.__tamper=null;
+  $a('vsBtn').click();$a('create').click();
+  ok=await until(()=>/^[A-Z0-9]{5}$/.test($a('roomCode').textContent)&&!$a('vsWait').hidden,30000);
+  const code=$a('roomCode').textContent,hp=a.__peer,realRc=a.Peer.prototype.reconnect;
+  a.Peer.prototype.reconnect=function(){};          // a paused page cannot reconnect
+  hp.disconnect();                                  // the server forgets the room
+  B.src='/index.html?r=2#'+code;
+  await wait(300);await until(()=>booted(B)&&B.contentWindow.location.search==='?r=2',15000);
+  const b2=B.contentWindow,bd2=B.contentDocument,$b2=id=>bd2.getElementById(id);
+  b2.addEventListener('error',e=>errs.push('B: '+e.message));
+  const waited=await until(()=>/not open right now/.test($b2('vsStatus').textContent),30000);
+  log(ok&&waited,'link: guest waits for a room that is not open instead of giving up ("'+$b2('vsStatus').textContent+'")');
+  await wait(4000);                                 // at least one more knock fails, and it keeps waiting
+  log(/not open right now/.test($b2('vsStatus').textContent)&&!$b2('vsDlg').hidden,'link: still waiting after more failed knocks');
+  a.Peer.prototype.reconnect=realRc;
+  ad.dispatchEvent(new a.Event('visibilitychange'));  // the host switches back to the game
+  ok=await until(()=>vis($a('vsBar'))&&vis($b2('vsBar')),30000);
+  log(ok&&$a('roomCode').textContent===code,'link: host came back under the same code '+code+' and the friend got in ('+$b2('vsStatus').textContent+')');
+  $a('leave').click();
+  await until(()=>$a('vsBar').hidden&&$b2('vsBar').hidden,8000);
   log(errs.length===0,'no script errors'+(errs.length?': '+errs.join(' | '):''));
   await report();
 })();
