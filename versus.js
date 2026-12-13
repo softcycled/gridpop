@@ -26,6 +26,8 @@ const EARLY=1000;                   // ms a friend's first move may arrive befor
 const JOIN_TIMEOUT=15000,HELLO_TIMEOUT=6000;
 const OPEN_TIMEOUT=8000;             // the free matchmaking server sometimes hangs instead of failing
 const RETRIES=4;                     // its outages are short: retry this many times, waiting 1 s, 2 s, 3 s, 4 s
+const ROOM_WAIT=120000;              // a guest keeps knocking this long on a room that is not open (yet, or again)
+const KNOCK=3000;                    // ms between knocks; the server itself takes about 5 s to say a room is not there
 const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const app=document.querySelector('.app'),dlg=$('vsDlg'),hint=$('hint'),HINT=hint.textContent;
 const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),resEl=$('vsOver'),rematchBtn=$('rematch'),noteEl=$('vsNote');
@@ -123,7 +125,8 @@ async function create(tries=0){
   p.on('disconnected',()=>{if(p===peer&&!p.destroyed)try{p.reconnect()}catch(e){}});
   p.on('error',err=>{
     if(p!==peer)return;
-    if(err.type==='unavailable-id'&&tries<3){create(tries+1);return}
+    // a fresh room may pick a taken code and try another, but never once the code was shared: that link would die
+    if(err.type==='unavailable-id'&&!shown&&tries<3){create(tries+1);return}
     if(phase!=='idle')return;              // a match connection does not need the matchmaking server
     if(serverTrouble(err)){
       if(!shown&&tries<RETRIES){say('The matchmaking server did not answer. Retrying…');setTimeout(()=>{if(my===op)create(tries+1)},1000*(tries+1));return}
@@ -145,17 +148,28 @@ async function join(raw){
   say('Joining room '+code+'…');
   if(!await ready()||my!==op)return;
   host=false;
-  joinTry(code,my,1);
+  joinTry(code,my,1,Date.now()+ROOM_WAIT);
 }
-function joinTry(code,my,n){
+function joinTry(code,my,n,until){
   if(my!==op)return;
   teardown();
   const p=peer=new Peer();
-  let failed=false,opened=false;
+  let failed=false,opened=false,knock=0;
   const retry=why=>{
     failed=true;
-    if(n<=RETRIES){say(why+' Retrying ('+n+' of '+RETRIES+')…');setTimeout(()=>joinTry(code,my,n+1),1000*n);return true}
+    if(n<=RETRIES){say(why+' Retrying ('+n+' of '+RETRIES+')…');setTimeout(()=>joinTry(code,my,n+1,until),1000*n);return true}
     return false;
+  };
+  const dial=()=>{
+    if(my!==op||p!==peer||failed||p.destroyed)return;
+    const old=conn,k=++knock;
+    conn=p.connect(PRE+code,{reliable:true});   // replaced before the old one closes, so its close is ignored as stale
+    wire(conn);
+    if(old)try{old.close()}catch(e){}
+    setTimeout(()=>{
+      // only if nothing more specific has been said about this attempt
+      if(my===op&&p===peer&&!failed&&k===knock&&!(conn&&conn.open))say('Could not connect to your friend. One of your networks may block direct connections (common on school or office wifi); try mobile data or another network.');
+    },JOIN_TIMEOUT);
   };
   setTimeout(()=>{
     if(my!==op||p!==peer||opened||failed)return;
@@ -164,19 +178,22 @@ function joinTry(code,my,n){
   p.on('open',()=>{
     if(p!==peer)return;
     opened=true;
-    conn=p.connect(PRE+code,{reliable:true});
-    wire(conn);
+    dial();
   });
   p.on('error',err=>{
     if(p!==peer||failed||(conn&&conn.open))return;
+    // The room is not on the server. Usually the friend who made it left the game to send the link and their
+    // browser paused it; the room comes back when they return, so keep knocking for a while instead of giving up.
+    if(err.type==='peer-unavailable'&&Date.now()<until){
+      knock++;
+      say('Room '+code+' is not open right now. Waiting for it… If your friend left the game to send you the link, they need to switch back to it.');
+      setTimeout(dial,KNOCK);
+      return;
+    }
     if(serverTrouble(err)&&retry('The matchmaking server dropped the connection.'))return;
     failed=true;
     say(errText(err));
   });
-  setTimeout(()=>{
-    // only if nothing more specific has been said about this attempt
-    if(my===op&&p===peer&&!failed&&!(conn&&conn.open))say('Could not connect to your friend. One of your networks may block direct connections (common on school or office wifi); try mobile data or another network.');
-  },JOIN_TIMEOUT);
 }
 function wire(c){
   c.on('open',()=>{
@@ -369,6 +386,13 @@ $('leave').addEventListener('click',()=>left(true));
 $('leave2').addEventListener('click',()=>left(true));
 dlg.addEventListener('keydown',e=>{if(e.key==='Escape')cancelDlg()});
 window.addEventListener('pagehide',()=>send({t:'bye'}));
+// A host who switched apps to send the link comes back to a paused page whose room may have dropped off the
+// matchmaking server: put it back at once, under the same code, rather than wait for a retry timer.
+document.addEventListener('visibilitychange',()=>{
+  const p=peer;
+  if(document.hidden||!p||!host||phase!=='idle'||p.destroyed||!p.disconnected)return;
+  try{p.reconnect()}catch(e){}
+});
 
 /* opened from an invite link like …/#K7Q2M */
 const h=location.hash.slice(1).toUpperCase();
