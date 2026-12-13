@@ -22,7 +22,7 @@ const KEY='gridpop.v1',OLD_KEY='leadlight.v1'; // OLD_KEY holds saves from the f
 const hooks={};
 let st,undo=null,sel=-1,cur={r:0,c:0},drag=null,mute=false,actx=null;
 let kbd=false,pvKey='',marked=[];
-let mode='solo',vsSeed=0,locked=false,soloSt=null;
+let mode='solo',locked=false,soloSt=null;
 
 for(let i=0;i<N*N;i++){const d=document.createElement('div');d.className='cell';d.dataset.i=i;bd.appendChild(d)}
 const cells=[...bd.children];
@@ -37,20 +37,43 @@ const newPiece=()=>({s:rnd(S.length),c:rnd(COLS.length)});
 /* versus: both players draw block sets from the same seed, so they get identical blocks */
 const seeded=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 
-function refill(){
-  if(mode==='vs'){
-    const r=seeded(vsSeed+st.n*7919);st.n++;
-    st.t=[0,1,2].map(()=>({s:Math.floor(r()*S.length),c:Math.floor(r()*COLS.length)}));
+/* the rules engine: pure functions of a state object, shared by your own game and by
+   versus.js, which replays the friend's moves with it to check them */
+function deal(s){
+  if(s.seed!=null){   // versus: set n comes from the shared seed, never from the board
+    const r=seeded((s.seed+s.n*7919)|0);s.n++;
+    s.t=[0,1,2].map(()=>({s:Math.floor(r()*S.length),c:Math.floor(r()*COLS.length)}));
     return;
   }
   let t;
-  for(let k=0;k<40;k++){t=[newPiece(),newPiece(),newPiece()];if(t.some(p=>anyFit(st.b,S[p.s])))break}
-  st.t=t;
+  for(let k=0;k<40;k++){t=[newPiece(),newPiece(),newPiece()];if(t.some(p=>anyFit(s.b,S[p.s])))break}
+  s.t=t;
 }
+function applyMove(s,i,r,c){
+  if(!Number.isInteger(i)||!Number.isInteger(r)||!Number.isInteger(c))return null;
+  const p=s.t[i];if(!p)return null;
+  const sh=S[p.s];
+  if(!fits(s.b,sh,r,c))return null;
+  sh.forEach(([y,x])=>s.b[(r+y)*N+c+x]=p.c);
+  let gain=sh.length;
+  const sc=scan(s.b),lines=sc.rows.length+sc.cols.length,hit=lineCells(sc),old={};
+  hit.forEach(k=>{old[k]=s.b[k]});
+  if(lines){
+    s.combo++;s.miss=0;
+    gain+=10*lines*lines*s.combo;
+    hit.forEach(k=>s.b[k]=-1);
+  }else{s.miss++;if(s.miss>=3)s.combo=0}
+  s.sc+=gain;
+  s.t[i]=null;
+  if(s.t.every(q=>!q))deal(s);
+  s.over=!s.t.some(q=>q&&anyFit(s.b,S[q.s]));
+  return{gain,lines,hit,old};
+}
+const newVs=seed=>{const s={b:Array(N*N).fill(-1),t:[],sc:0,best:0,best0:0,combo:0,miss:0,over:false,seed:seed>>>0,n:0};deal(s);return s};
 function fresh(){
   const best=st?Math.max(st.best,st.sc):0;
   st={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false};
-  refill();
+  deal(st);
 }
 function demo(best){
   const b=Array(N*N).fill(-1);
@@ -164,26 +187,13 @@ function toast(text,sub,x,y){
 
 function place(i,r,c){
   if(locked||st.over)return false;
-  const p=st.t[i];if(!p)return false;
-  const s=S[p.s];
-  if(!fits(st.b,s,r,c))return false;
-  undo=mode==='vs'?null:JSON.parse(JSON.stringify(st));
-  s.forEach(([y,x])=>st.b[(r+y)*N+c+x]=p.c);
-  let gain=s.length;
-  const sc=scan(st.b),lines=sc.rows.length+sc.cols.length,hit=lineCells(sc),old={};
-  hit.forEach(k=>{old[k]=st.b[k]});
-  if(lines){
-    st.combo++;st.miss=0;
-    gain+=10*lines*lines*st.combo;
-    hit.forEach(k=>st.b[k]=-1);
-  }else{st.miss++;if(st.miss>=3)st.combo=0}
-  st.sc+=gain;
+  const p=st.t[i];if(!p||!fits(st.b,S[p.s],r,c))return false;
+  const before=mode==='vs'?null:JSON.parse(JSON.stringify(st));
+  const{gain,lines,hit,old}=applyMove(st,i,r,c);
+  undo=before;
   if(mode==='solo')st.best=Math.max(st.best,st.sc);
-  st.t[i]=null;
-  if(st.t.every(q=>!q))refill();
   sel=-1;
-  const out=!st.t.some(q=>q&&anyFit(st.b,S[q.s]));
-  if(out)st.over=true;
+  const out=st.over;
   render();save();
   if(lines){
     hit.forEach(k=>{cells[k].style.setProperty('--c',COLS[old[k]]);cells[k].classList.add('pop')});
@@ -195,7 +205,7 @@ function place(i,r,c){
     toast('+'+gain,st.combo>1?'Combo ×'+st.combo:word,x,sy/hit.size-fr.top);
     chime(lines);
   }else tick();
-  if(mode==='vs'&&hooks.onMove)hooks.onMove(st.b.slice(),st.sc);
+  if(mode==='vs'&&hooks.onMove)hooks.onMove({i,r,c});
   if(out){if(mode==='vs'){if(hooks.onOut)hooks.onOut()}else showOver()}
   return true;
 }
@@ -311,7 +321,7 @@ function start(data){
   const saved=load();
   st=(data&&valid(data.st)?norm(data.st):null)||saved||demo(0);
   if(data&&valid(data.undo))undo=norm(data.undo);
-  if(st.t.every(p=>!p))refill();
+  if(st.t.every(p=>!p))deal(st);
   setSound();render();
   if(st.over)showOver();
 }
@@ -319,13 +329,13 @@ function start(data){
 /* hooks for versus.js */
 window.Gridpop={
   hooks,COLS,
+  engine:{newVs,apply:applyMove},
   score:()=>st.sc,
   startVs(seed){
     cancelDrag();
     if(mode==='solo'){soloSt=st;save()}
-    mode='vs';vsSeed=seed;
-    st={b:Array(N*N).fill(-1),t:[],sc:0,best:0,best0:0,combo:0,miss:0,over:false,n:0};
-    refill();undo=null;sel=-1;locked=true;over.hidden=true;
+    mode='vs';
+    st=newVs(seed);undo=null;sel=-1;locked=true;over.hidden=true;
     document.body.classList.add('vs');
     render();
   },

@@ -86,6 +86,7 @@ body.vs{--bs:clamp(240px,min(94vw,calc(100svh - 430px)),560px);--ts:calc(var(--b
 .tally{display:flex;gap:28px}
 .tally p,#vsSeries{margin:0;color:var(--mut);font-weight:800}
 .tally b{display:block;font:400 52px/1 "Lilita One",sans-serif;color:#fff}
+#vsOver .note{max-width:32ch;margin:0;color:#ffd23f;font-size:14px;font-weight:800}
 #vsOver button,.card button{min-height:44px;padding:0 20px;border-radius:22px;border:0;background:rgba(255,255,255,.14);color:#fff;font:800 15px Nunito,sans-serif;cursor:pointer}
 #vsOver .go,.card .go{background:#ffd23f;color:#3a1530;box-shadow:0 4px 0 #c9971a;font-size:17px;padding:0 28px}
 #vsOver button:disabled{opacity:.6;cursor:default}

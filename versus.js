@@ -1,21 +1,35 @@
 /* 1v1 online play over PeerJS (WebRTC). No server of our own: the free PeerJS cloud
    introduces the two browsers, then they talk to each other directly.
-   The library is loaded only when someone opens 1v1, so solo players never download it. */
+   The library is loaded only when someone opens 1v1, so solo players never download it.
+
+   Competitive integrity, without a server:
+   - Neither player picks the blocks. The host commits to a secret (sends its SHA-256),
+     the guest replies with its own secret, the host reveals; the seed is a hash of both.
+   - Players send moves, not scores. Each browser replays the friend's moves with the
+     same rules engine and seed, so it computes the friend's score itself. An illegal or
+     out-of-order move stops the friend's scoring for the round.
+   - Your own clock decides: moves that arrive after time is up on your side are not counted.
+   What this cannot stop without a server: reading upcoming blocks from the console,
+   or letting a program play. */
 {
 const G=window.Gridpop;
 const $=id=>document.getElementById(id);
 const PEER_SRC='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
 const PEER_SRI='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
+const PROTO=2;                      // bump when messages change; mismatched versions refuse to play
 const PRE='gridpop-room-';          // namespaces our room ids on the shared PeerJS server
 const ROUND=180;                    // seconds per round
-const GRACE=3000;                   // ms to wait for the friend's final score after time is up
-const JOIN_TIMEOUT=15000;
+const COUNT_MS=2100;                // the 3, 2, 1 countdown (700 ms each)
+const LATE=2000;                    // ms allowed for network delay after time is up
+const EARLY=1000;                   // ms a friend's first move may arrive before our own Go
+const JOIN_TIMEOUT=15000,HELLO_TIMEOUT=6000;
 const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const app=document.querySelector('.app'),dlg=$('vsDlg'),hint=$('hint'),HINT=hint.textContent;
-const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),resEl=$('vsOver'),rematchBtn=$('rematch');
-/* phase: idle (no match) → count → play → results → count … ; round is the host's seed, tagged on every message */
-let peer=null,conn=null,host=false,phase='idle',round=0,gen=0,op=0,clock=0,grace=0,ends=0,lib=null;
-let me={sc:0,done:false},them={sc:0,done:false},wins={me:0,them:0};
+const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),resEl=$('vsOver'),rematchBtn=$('rematch'),noteEl=$('vsNote');
+/* phase: idle → ready (versions agreed) → seed (commit-reveal) → count → play → results → seed … */
+let peer=null,conn=null,host=false,phase='idle',round=0,gen=0,op=0,clock=0,grace=0,helloT=0,goAt=0,ends=0,lib=null;
+let secret='',commitH='',sent=0,opp=null,oppK=0,pending=[];
+let me={done:false},them={done:false,bad:0,late:0,claim:null},wins={me:0,them:0};
 
 const mini=$('mini');
 mini.innerHTML='<i></i>'.repeat(64);
@@ -25,7 +39,15 @@ const say=t=>{$('vsStatus').textContent=t};
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const newCode=()=>Array.from({length:5},()=>ABC[Math.floor(Math.random()*ABC.length)]).join('');
 const send=m=>{try{if(conn&&conn.open)conn.send(m)}catch(e){}};
-const score=v=>Math.min(1e9,Math.max(0,Math.floor(Number(v))||0));
+const num=v=>Math.min(1e9,Math.max(0,Math.floor(Number(v))||0));
+
+/* crypto for the shared seed */
+const hex=buf=>[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+const newSecret=()=>{const a=new Uint8Array(16);crypto.getRandomValues(a);return hex(a)};
+const sha=async str=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str)));
+const seedOf=async(hostS,guestS,n)=>parseInt((await sha(hostS+':'+guestS+':'+n)).slice(0,8),16)>>>0;
+const isSecret=s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
+const isHash=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
 
 function loadPeer(){
   if(window.Peer)return Promise.resolve();
@@ -38,6 +60,7 @@ function loadPeer(){
   return lib;
 }
 async function ready(){
+  if(!window.crypto||!crypto.subtle){say('Online play needs a secure page. Open the game from its https link.');return false}
   try{await loadPeer();return true}
   catch(e){say('Online play could not load. Check your internet connection and try again.');return false}
 }
@@ -49,6 +72,7 @@ function errText(err){
 }
 function teardown(){
   const c=conn,p=peer;conn=null;peer=null;   // cleared first, so their close events are ignored as stale
+  clearTimeout(helloT);
   try{if(c)c.close()}catch(e){}
   try{if(p)p.destroy()}catch(e){}
 }
@@ -66,7 +90,7 @@ async function create(tries=0){
   const my=++op;
   say('Opening a room…');
   if(!await ready()||my!==op)return;
-  teardown();host=true;wins={me:0,them:0};
+  teardown();host=true;
   const code=newCode();
   const p=peer=new Peer(PRE+code);
   p.on('open',()=>{
@@ -81,7 +105,6 @@ async function create(tries=0){
     if(conn&&conn.open){c.close();return}   // one friend per room
     if(conn)try{conn.close()}catch(e){}      // replace an attempt that never opened
     conn=c;wire(c);
-    c.on('open',()=>{if(c===conn){closeDlg();newRound()}});
   });
   // the matchmaking link can drop while waiting; reconnect so the code keeps working
   p.on('disconnected',()=>{if(p===peer&&!p.destroyed)try{p.reconnect()}catch(e){}});
@@ -97,13 +120,12 @@ async function join(raw){
   const my=++op;
   say('Joining room '+code+'…');
   if(!await ready()||my!==op)return;
-  teardown();host=false;wins={me:0,them:0};
+  teardown();host=false;
   const p=peer=new Peer();
   p.on('open',()=>{
     if(p!==peer)return;
-    const c=conn=p.connect(PRE+code,{reliable:true});
-    wire(c);
-    c.on('open',()=>{if(c===conn){closeDlg();say('')}});
+    conn=p.connect(PRE+code,{reliable:true});
+    wire(conn);
   });
   p.on('error',err=>{if(p===peer)say(errText(err))});
   setTimeout(()=>{
@@ -111,46 +133,91 @@ async function join(raw){
   },JOIN_TIMEOUT);
 }
 function wire(c){
-  c.on('data',m=>{if(c===conn)onData(m)});
+  c.on('open',()=>{
+    if(c!==conn)return;
+    send({t:'hello',v:PROTO});
+    helloT=setTimeout(()=>{if(c===conn&&phase==='idle')say('Could not start the match. Ask your friend to refresh the page, then try again.')},HELLO_TIMEOUT);
+  });
+  c.on('data',m=>{if(c===conn)Promise.resolve(onData(m)).catch(()=>{})});
   c.on('close',()=>{if(c===conn)left(false)});
   c.on('error',()=>{if(c===conn)left(false)});
 }
 
-/* messages from the friend: treat as untrusted data */
-function onData(m){
+/* messages from the friend: untrusted, every field is checked */
+async function onData(m){
   if(!m||typeof m!=='object')return;
-  if(m.t==='go'){if(!host)begin(Number(m.seed)>>>0)}
-  else if(m.t==='st'){
-    if(m.r!==round||phase!=='play')return;
-    const b=Array.isArray(m.b)&&m.b.length===64?m.b.map(v=>Number.isInteger(v)&&v>=0&&v<G.COLS.length?v:-1):null;
-    them.sc=score(m.sc);themEl.textContent=them.sc;drawMini(b);
+  switch(m.t){
+    case 'hello':
+      if(phase!=='idle')return;
+      clearTimeout(helloT);
+      if(m.v!==PROTO){say('You and your friend have different versions of Gridpop. Both refresh the page, then try again.');teardown();return}
+      phase='ready';wins={me:0,them:0};
+      closeDlg();say('');
+      if(host)newRound();
+      return;
+    case 'commit':     // guest: the host has locked in its secret; answer with ours
+      if(host||(phase!=='ready'&&phase!=='results')||!Number.isInteger(m.n)||m.n<=round||!isHash(m.h))return;
+      round=m.n;commitH=m.h;phase='seed';pending=[];
+      secret=newSecret();
+      send({t:'secret',n:round,s:secret});
+      return;
+    case 'secret': {   // host: both secrets known, reveal ours and start
+      if(!host||phase!=='seed'||m.n!==round||!isSecret(m.s))return;
+      const n=round,seed=await seedOf(secret,m.s,n);
+      if(phase!=='seed'||round!==n||!conn)return;
+      send({t:'reveal',n,s:secret});
+      begin(seed);
+      return;
+    }
+    case 'reveal': {   // guest: the host's secret must match what it committed to
+      if(host||phase!=='seed'||m.n!==round||!isSecret(m.s))return;
+      const n=round;
+      if(await sha(m.s)!==commitH){abort('Round cancelled: your friend’s game changed its seed after committing to it.');return}
+      const seed=await seedOf(m.s,secret,n);
+      if(phase!=='seed'||round!==n)return;
+      begin(seed);
+      return;
+    }
+    case 'mv':
+      if(m.n!==round)return;
+      if(phase==='seed'){pending.push(m);return}
+      friendMove(m);
+      return;
+    case 'done':
+      if(m.n!==round||(phase!=='play'&&phase!=='count')||them.done)return;
+      them.claim=num(m.sc);
+      themDone();
+      return;
+    case 'again':
+      if(host&&phase==='results')newRound();
+      return;
+    case 'bye':
+      left(false);
   }
-  else if(m.t==='done'){
-    if(m.r!==round||phase!=='play'||them.done)return;
-    them.done=true;them.sc=score(m.sc);themEl.textContent=them.sc;
-    if(!me.done)hint.textContent='Your friend finished with '+them.sc+'. Keep going!';
-    checkEnd();
-  }
-  else if(m.t==='again'){if(host&&phase==='results')newRound()}
-  else if(m.t==='bye')left(false);
 }
 
 /* rounds */
-function newRound(){
-  if(phase==='count'||phase==='play')return;
-  const seed=(Math.floor(Math.random()*2**32)>>>0)||1;
-  send({t:'go',seed});
-  begin(seed);
+async function newRound(){
+  if(!host||!conn||(phase!=='ready'&&phase!=='results'))return;
+  phase='seed';
+  const n=round+1;
+  secret=newSecret();
+  const h=await sha(secret);
+  if(phase!=='seed'||!conn)return;
+  round=n;
+  send({t:'commit',n,h});
 }
 function begin(seed){
   const g=++gen;
-  round=seed;phase='count';
+  phase='count';
   clearInterval(clock);clearTimeout(grace);
-  me={sc:0,done:false};them={sc:0,done:false};
+  me={done:false};them={done:false,bad:0,late:0,claim:null};
+  opp=G.engine.newVs(seed);oppK=0;sent=0;
+  goAt=Date.now()+COUNT_MS;ends=goAt+ROUND*1000;
   bar.hidden=false;resEl.hidden=true;
   themEl.textContent='0';clockEl.textContent=fmt(ROUND);clockEl.classList.remove('low');
   rematchBtn.disabled=false;rematchBtn.textContent='Rematch';
-  drawMini(null);
+  drawMini(opp.b);
   G.startVs(seed);
   hint.textContent='You both get the same blocks. Highest score when time runs out, or when you are both stuck, wins.';
   let n=3;
@@ -161,10 +228,27 @@ function begin(seed){
     setTimeout(()=>{if(g===gen)countEl.hidden=true},500);
     phase='play';
     G.unlock();
-    ends=Date.now()+ROUND*1000;
     clock=setInterval(()=>tickClock(g),250);
   };
   step();
+  const early=pending;pending=[];
+  early.forEach(friendMove);
+}
+/* replay one of the friend's moves; whatever our engine says is their real score */
+function friendMove(m){
+  if(!opp||them.done||them.bad)return;
+  const now=Date.now();
+  if(now>ends+LATE){them.late++;return}
+  if(m.k!==oppK||now<goAt-EARLY||!G.engine.apply(opp,m.i,m.r,m.c)){them.bad++;return}
+  oppK++;
+  themEl.textContent=opp.sc;drawMini(opp.b);
+  if(opp.over)themDone();
+}
+function themDone(){
+  if(them.done)return;
+  them.done=true;
+  if(!me.done&&phase==='play')hint.textContent='Your friend finished with '+opp.sc+'. Keep going!';
+  checkEnd();
 }
 function tickClock(g){
   if(g!==gen)return;
@@ -174,14 +258,14 @@ function tickClock(g){
   if(left>0)return;
   clearInterval(clock);
   finishMe('Time is up.');
-  // if the friend's final score never arrives, end with the last score we heard
-  grace=setTimeout(()=>{if(g===gen&&phase==='play'&&!them.done){them.done=true;checkEnd()}},GRACE);
+  // stop waiting once no more of the friend's moves can count
+  grace=setTimeout(()=>{if(g===gen&&phase==='play'&&!them.done){them.done=true;checkEnd()}},LATE+500);
 }
 function finishMe(why){
   if(phase!=='play'||me.done)return;
-  me.done=true;me.sc=G.score();
+  me.done=true;
   G.lock();
-  send({t:'done',r:round,sc:me.sc});
+  send({t:'done',n:round,sc:G.score()});
   if(!them.done)hint.textContent=why+' Your friend is still playing…';
   checkEnd();
 }
@@ -189,10 +273,16 @@ function checkEnd(){
   if(phase!=='play'||!me.done||!them.done)return;
   phase='results';
   clearInterval(clock);clearTimeout(grace);
-  if(me.sc>them.sc)wins.me++;else if(me.sc<them.sc)wins.them++;
-  $('vsRes').textContent=me.sc>them.sc?'You win!':me.sc<them.sc?'Your friend wins':'It’s a draw';
-  $('vsMe').textContent=me.sc;$('vsThem').textContent=them.sc;
+  const mine=G.score(),theirs=opp.sc;
+  if(mine>theirs)wins.me++;else if(mine<theirs)wins.them++;
+  $('vsRes').textContent=mine>theirs?'You win!':mine<theirs?'Your friend wins':'It’s a draw';
+  $('vsMe').textContent=mine;$('vsThem').textContent=theirs;
   $('vsSeries').textContent='Rounds won: you '+wins.me+', friend '+wins.them;
+  const notes=[];
+  if(them.bad)notes.push('Your friend’s game sent a move that breaks the rules, so it and their later moves were not counted.');
+  if(them.late)notes.push(them.late===1?'1 move from your friend arrived after time ran out and was not counted.':them.late+' moves from your friend arrived after time ran out and were not counted.');
+  if(them.claim!==null&&them.claim!==theirs)notes.push('Your friend’s game claimed '+them.claim+' points; their counted moves add up to '+theirs+'.');
+  noteEl.textContent=notes.join(' ');noteEl.hidden=!notes.length;
   resEl.hidden=false;
   hint.textContent=HINT;
   rematchBtn.focus();
@@ -202,19 +292,20 @@ function rematch(){
   if(host)newRound();
   else{send({t:'again'});rematchBtn.disabled=true;rematchBtn.textContent='Waiting for friend…'}
 }
-function left(byMe){
+function left(byMe,why){
   const was=phase!=='idle';
   if(byMe)send({t:'bye'});
-  op++;gen++;phase='idle';round=0;
+  op++;gen++;phase='idle';round=0;opp=null;pending=[];
   clearInterval(clock);clearTimeout(grace);
   teardown();
   bar.hidden=true;resEl.hidden=true;countEl.hidden=true;
   G.endVs();
-  hint.textContent=!byMe&&was?'Your friend left the match.':HINT;
+  hint.textContent=why||(!byMe&&was?'Your friend left the match.':HINT);
   if(!byMe&&!was&&!dlg.hidden)say('Your friend disconnected.');
 }
+function abort(why){left(true,why)}
 
-G.hooks.onMove=(b,sc)=>{if(phase!=='play')return;me.sc=sc;send({t:'st',r:round,b,sc})};
+G.hooks.onMove=({i,r,c})=>{if(phase==='play')send({t:'mv',n:round,k:sent++,i,r,c})};
 G.hooks.onOut=()=>finishMe('Out of moves.');
 
 /* buttons */
