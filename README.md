@@ -1,6 +1,6 @@
 # Gridpop
 
-A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill rows or columns to clear them. Play solo, or 1v1 a friend online with the same blocks and a 3-minute timer.
+A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill rows or columns to clear them. Play solo, or 1v1 a friend online with the same blocks: 2:30 rounds, and up to two 30-second overtimes when it is neck and neck.
 
 **Play:** https://gridpop-five.vercel.app
 
@@ -12,13 +12,14 @@ A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill
 - `game.js`: the game screen (drag and drop, keyboard, sound, saving)
 - `versus.js`: online 1v1 over PeerJS (WebRTC); no server of its own. Players send moves, each side replays the other's moves to score them, and the block seed is made from both players' secrets
 - `tools/simulate.js`: piece-generator balance simulation (`node tools/simulate.js 2000`); not deployed
+- `tools/simulate-rounds.js`: round length and overtime simulation, bots racing the clock (`node tools/simulate-rounds.js 500`); not deployed
 - `tools/e2e/`: end-to-end test of solo play and online 1v1, including cheating attempts; not deployed
 
 No build step: open `index.html` in a browser to play locally.
 
 ## Testing
 
-Needs Node and Edge or Chrome (found automatically). The test opens two copies of the game in a headless browser and plays real 1v1 matches between them over the PeerJS cloud: solo play, joining, identical blocks, live scores, rematches, leaving, and one side sending a fake score, an illegal move, a late move and a swapped seed.
+Needs Node and Edge or Chrome (found automatically). The test opens two copies of the game in a headless browser and plays real 1v1 matches between them over the PeerJS cloud: solo play, joining, identical blocks, live scores, rematches, leaving, one side sending a fake score, an illegal move, a late move, a swapped seed or no seed at all, and a lag spike at the buzzer.
 
 ```
 node tools/e2e/run.js                                         # the files in this folder

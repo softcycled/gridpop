@@ -9,6 +9,13 @@
      same rules engine and seed, so it computes the friend's score itself. An illegal or
      out-of-order move stops the friend's scoring for the round.
    - Your own clock decides: moves that arrive after time is up on your side are not counted.
+   - The host must reveal its secret within REVEAL_WAIT of seeing the guest's, so it cannot
+     stall before the clock starts to study blocks it already knows.
+   - Your view of the friend's board only shows their moves from sets you have been dealt
+     yourself: a friend who is ahead would otherwise show you your upcoming blocks.
+   - At the end each side says how many of the other's moves it counted, so a lag spike at
+     the buzzer cannot leave the two screens showing different winners. A claim that only a
+     lag spike could explain (moves from the last DISPUTE ms) is accepted; any other is not.
    What this cannot stop without a server: reading upcoming blocks from the console,
    or letting a program play. */
 {
@@ -17,12 +24,24 @@ const $=id=>document.getElementById(id);
 // two CDNs serve the byte-identical file, so the one integrity hash covers both
 const PEER_SRCS=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'];
 const PEER_SRI='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
-const PROTO=3;                      // bump when messages or the piece generator change; mismatched versions refuse to play
+const PROTO=4;                      // bump when messages or the piece generator change; mismatched versions refuse to play
 const PRE='gridpop-room-';          // namespaces our room ids on the shared PeerJS server
-const ROUND=180;                    // seconds per round
+/* Round length, chosen with a simulation of bots racing the clock on the same blocks: the better
+   player wins as often in 2:30 as in 3:00. A finish within CLOSE goes to overtime while both
+   players can still move, at most MAX_OT times, so no round runs past 3:30. About 1 in 12 evenly
+   matched rounds gets overtime, and it changes the winner in about a third of those. */
+const ROUND=150;                    // seconds of regulation
+const OT=30;                        // seconds of each overtime
+const MAX_OT=2;
+const CLOSE=0.1;                    // overtime when the scores are within this share of the higher one
+const OT_COUNT=1500;                // ms of "Overtime" before play resumes
 const COUNT_MS=2100;                // the 3, 2, 1 countdown (700 ms each)
 const LATE=2000;                    // ms allowed for network delay after time is up
 const EARLY=1000;                   // ms a friend's first move may arrive before our own Go
+const REVEAL_WAIT=3000;             // guest: ms the host has to reveal, one round trip after our secret
+const SECRET_WAIT=10000;            // host: ms the guest has to answer our commit
+const TALLY_WAIT=LATE+3000;         // ms to wait for the friend's count of our moves before showing results
+const DISPUTE=10000;                // only our moves from this last stretch of the round can have arrived late
 const JOIN_TIMEOUT=15000,HELLO_TIMEOUT=6000;
 const OPEN_TIMEOUT=8000;             // the free matchmaking server sometimes hangs instead of failing
 const RETRIES=4;                     // its outages are short: retry this many times, waiting 1 s, 2 s, 3 s, 4 s
@@ -32,9 +51,12 @@ const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const app=document.querySelector('.app'),dlg=$('vsDlg'),hint=$('hint'),HINT=hint.textContent;
 const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),resEl=$('vsOver'),rematchBtn=$('rematch'),noteEl=$('vsNote');
 /* phase: idle → ready (versions agreed) → seed (commit-reveal) → count → play → results → seed … */
+let seg=0;                           // 0 in regulation, then 1, 2 for each overtime
 let peer=null,conn=null,host=false,phase='idle',round=0,gen=0,op=0,clock=0,grace=0,helloT=0,goAt=0,ends=0,lib=null;
-let secret='',commitH='',sent=0,opp=null,oppK=0,pending=[];
-let me={done:false},them={done:false,bad:0,late:0,claim:null},wins={me:0,them:0};
+let secret='',commitH='',sent=0,opp=null,oppK=0,pending=[],seedT=0,tallyT=0;
+// friend's board per move; our score, send time and game per move; notes from the periods before an overtime
+let oppSnaps=[],myHist=[0],myT=[],mySnaps=[],told=false,waited=false,kept=[];
+let me={done:false},them={done:false,bad:0,late:0,claim:null,tally:null},wins={me:0,them:0};
 
 const mini=$('mini');
 mini.innerHTML='<i></i>'.repeat(64);
@@ -227,6 +249,9 @@ async function onData(m){
       round=m.n;commitH=m.h;phase='seed';pending=[];
       secret=newSecret();
       send({t:'secret',n:round,s:secret});
+      clearTimeout(seedT);
+      // the host now knows the seed; a host that waits before revealing could be studying the blocks
+      seedT=setTimeout(()=>{if(phase==='seed'&&round===m.n)abort('Round cancelled: your friend’s game took too long to start it, which could let it study the blocks first.')},REVEAL_WAIT);
       return;
     case 'secret': {   // host: both secrets known, reveal ours and start
       if(!host||phase!=='seed'||m.n!==round||!isSecret(m.s))return;
@@ -251,9 +276,14 @@ async function onData(m){
       friendMove(m);
       return;
     case 'done':
-      if(m.n!==round||(phase!=='play'&&phase!=='count')||them.done)return;
+      if(m.n!==round||m.g!==seg||(phase!=='play'&&phase!=='count')||them.done)return;
       them.claim=num(m.sc);
       themDone();
+      return;
+    case 'tally':      // how many of our moves the friend counted
+      if(m.n!==round||m.g!==seg||phase!=='play'||them.tally!==null||!Number.isInteger(m.k)||m.k<0)return;
+      them.tally=Math.min(m.k,sent);
+      checkEnd();
       return;
     case 'again':
       if(host&&phase==='results')newRound();
@@ -273,25 +303,29 @@ async function newRound(){
   if(phase!=='seed'||!conn)return;
   round=n;
   send({t:'commit',n,h});
+  clearTimeout(seedT);
+  seedT=setTimeout(()=>{if(phase==='seed'&&round===n)abort('Round cancelled: your friend’s game stopped answering.')},SECRET_WAIT);
 }
 function begin(seed){
   const g=++gen;
   phase='count';
-  clearInterval(clock);clearTimeout(grace);
-  me={done:false};them={done:false,bad:0,late:0,claim:null};
+  clearInterval(clock);clearTimeout(grace);clearTimeout(seedT);clearTimeout(tallyT);
+  me={done:false};them={done:false,bad:0,late:0,claim:null,tally:null};seg=0;
   opp=G.engine.newVs(seed);oppK=0;sent=0;
+  oppSnaps=[];myHist=[0];myT=[];told=false;waited=false;kept=[];
   goAt=Date.now()+COUNT_MS;ends=goAt+ROUND*1000;
   bar.hidden=false;resEl.hidden=true;
   themEl.textContent='0';clockEl.textContent=fmt(ROUND);clockEl.classList.remove('low');
   rematchBtn.disabled=false;rematchBtn.textContent='Rematch';
-  drawMini(opp.b);
+  drawMini(null);countEl.classList.remove('word');
   G.startVs(seed);
-  hint.textContent='You both get the same blocks. Highest score when time runs out, or when you are both stuck, wins.';
+  mySnaps=[G.snap()];
+  hint.textContent='You both get the same blocks. Highest score after '+fmt(ROUND)+' wins; a neck-and-neck finish goes to overtime.';
   let n=3;
   const step=()=>{
     if(g!==gen)return;
-    if(n>0){countEl.hidden=false;countEl.textContent=n;n--;setTimeout(step,700);return}
-    countEl.textContent='Go!';
+    if(n>0){countEl.hidden=false;countEl.textContent=n;G.pulse(countEl);n--;setTimeout(step,700);return}
+    countEl.textContent='Go!';G.pulse(countEl);
     setTimeout(()=>{if(g===gen)countEl.hidden=true},500);
     phase='play';
     G.unlock();
@@ -303,13 +337,25 @@ function begin(seed){
 }
 /* replay one of the friend's moves; whatever our engine says is their real score */
 function friendMove(m){
-  if(!opp||them.done||them.bad)return;
+  if(!opp||them.bad)return;
   const now=Date.now();
+  if(m.g!==seg){if(m.g<seg)them.late++;return}   // from a period that is over (or one we are not in)
   if(now>ends+LATE){them.late++;return}
+  if(them.done)return;
+  const set=opp.n;                   // the set this move came from
   if(m.k!==oppK||now<goAt-EARLY||!G.engine.apply(opp,m.i,m.r,m.c)){them.bad++;return}
   oppK++;
-  themEl.textContent=opp.sc;drawMini(opp.b);
+  oppSnaps.push({n:set,b:opp.b.slice()});
+  themEl.textContent=opp.sc;drawThem();
   if(opp.over)themDone();
+}
+/* the friend's board as of their last move from a set we have been dealt too; all of it once we are done */
+function drawThem(){
+  if(!opp)return;
+  const upTo=me.done?Infinity:G.sets();
+  let b=null;
+  for(let j=oppSnaps.length-1;j>=0;j--)if(oppSnaps[j].n<=upTo){b=oppSnaps[j].b;break}
+  drawMini(b);
 }
 function themDone(){
   if(them.done)return;
@@ -319,7 +365,7 @@ function themDone(){
 }
 function tickClock(g){
   if(g!==gen)return;
-  const left=Math.max(0,Math.ceil((ends-Date.now())/1000));
+  const left=Math.min(seg?OT:ROUND,Math.max(0,Math.ceil((ends-Date.now())/1000)));
   if(clockEl.textContent!==fmt(left))clockEl.textContent=fmt(left);
   clockEl.classList.toggle('low',left<=10);
   if(left>0)return;
@@ -332,27 +378,73 @@ function finishMe(why){
   if(phase!=='play'||me.done)return;
   me.done=true;
   G.lock();
-  send({t:'done',n:round,sc:G.score()});
+  drawThem();                        // nothing left to gain from it: show all of the friend's board
+  send({t:'done',n:round,g:seg,sc:G.score()});
   if(!them.done)hint.textContent=why+' Your friend is still playing…';
   checkEnd();
 }
 function checkEnd(){
   if(phase!=='play'||!me.done||!them.done)return;
-  phase='results';
-  clearInterval(clock);clearTimeout(grace);
-  const mine=G.score(),theirs=opp.sc;
-  if(mine>theirs)wins.me++;else if(mine<theirs)wins.them++;
-  $('vsRes').textContent=mine>theirs?'You win!':mine<theirs?'Your friend wins':'It’s a draw';
-  $('vsMe').textContent=mine;$('vsThem').textContent=theirs;
-  $('vsSeries').textContent='Rounds won: you '+wins.me+', friend '+wins.them;
-  const notes=[];
+  if(!told){
+    // tell the friend which of their moves we counted, and wait (briefly) to hear the same about ours
+    told=true;
+    send({t:'tally',n:round,g:seg,k:oppK});
+    const g=gen,s=seg;
+    tallyT=setTimeout(()=>{if(g===gen&&s===seg&&phase==='play'){waited=true;checkEnd()}},TALLY_WAIT);
+  }
+  if(them.tally===null&&!waited){hint.textContent='Adding up the scores…';return}
+  const notes=[],theirs=opp.sc,k=them.tally;
+  let mine=G.score(),cut=false;
+  if(k!==null&&k<sent){
+    const n=sent-k;
+    // our moves reach the friend in order, so lag can only drop our last ones, sent near the end of the round
+    if(myT[k]>=ends-DISPUTE){
+      mine=myHist[k];cut=true;
+      notes.push(n===1?'Your last move reached your friend after their time ran out (a slow connection), so neither screen counts it.'
+        :'Your last '+n+' moves reached your friend after their time ran out (a slow connection), so neither screen counts them.');
+    }else notes.push('Your friend’s game says it did not count '+n+' of your moves. A slow connection does not explain that, so this screen still counts them.');
+  }
+  // Both screens now hold the same two scores (moves that arrived late count on neither), so they
+  // decide alike. Late or illegal moves, or a missing count, must not cancel overtime: a leader
+  // could send one on purpose to dodge it. Overtime only while both players can still move.
   if(them.bad)notes.push('Your friend’s game sent a move that breaks the rules, so it and their later moves were not counted.');
   if(them.late)notes.push(them.late===1?'1 move from your friend arrived after time ran out and was not counted.':them.late+' moves from your friend arrived after time ran out and were not counted.');
-  if(them.claim!==null&&them.claim!==theirs)notes.push('Your friend’s game claimed '+them.claim+' points; their counted moves add up to '+theirs+'.');
-  noteEl.textContent=notes.join(' ');noteEl.hidden=!notes.length;
+  if(them.claim!==null&&them.claim!==theirs&&!them.late)notes.push('Your friend’s game claimed '+them.claim+' points; their counted moves add up to '+theirs+'.');
+  if(cut){G.restore(mySnaps[k]);sent=k;myHist.length=k+1;myT.length=k;mySnaps.length=k+1}
+  if(seg<MAX_OT&&!G.stuck()&&!opp.over&&Math.abs(mine-theirs)<=CLOSE*Math.max(mine,theirs)){kept.push(...notes);overtime();return}
+  phase='results';
+  clearInterval(clock);clearTimeout(grace);clearTimeout(tallyT);
+  if(mine>theirs)wins.me++;else if(mine<theirs)wins.them++;
+  const ot=seg?' in overtime':'';
+  $('vsRes').textContent=mine>theirs?'You win'+ot+'!':mine<theirs?'Your friend wins'+ot:'It’s a draw';
+  $('vsMe').textContent=mine;$('vsThem').textContent=theirs;
+  $('vsSeries').textContent='Rounds won: you '+wins.me+', friend '+wins.them;
+  const all=[...new Set([...kept,...notes])];        // a rule break carries into overtime: say it once
+  noteEl.textContent=all.join(' ');noteEl.hidden=!all.length;
   resEl.hidden=false;
   hint.textContent=HINT;
   rematchBtn.focus();
+}
+/* Both games reach the same decision within a network delay of each other, and each runs the
+   overtime on its own clock, like the round itself (EARLY and LATE cover the difference). */
+function overtime(){
+  seg++;
+  const g=gen,s=seg;
+  clearInterval(clock);clearTimeout(grace);clearTimeout(tallyT);
+  me={done:false};them={done:false,bad:them.bad,late:0,claim:null,tally:null};   // a friend who broke the rules stays frozen
+  told=false;waited=false;
+  goAt=Date.now()+OT_COUNT;ends=goAt+OT*1000;
+  clockEl.textContent=fmt(OT);clockEl.classList.remove('low');
+  drawThem();
+  hint.textContent=(seg===1?'Overtime! ':'Overtime again! ')+'Too close to call, so you both play '+OT+' more seconds'+(seg===MAX_OT?', the last.':'.');
+  countEl.hidden=false;countEl.classList.add('word');countEl.textContent='Overtime';if(G.pulse)G.pulse(countEl);
+  setTimeout(()=>{
+    if(g!==gen||s!==seg)return;
+    countEl.classList.remove('word');countEl.textContent='Go!';if(G.pulse)G.pulse(countEl);
+    setTimeout(()=>{if(g===gen&&s===seg)countEl.hidden=true},500);
+    if(!me.done)G.unlock();
+  },OT_COUNT);
+  clock=setInterval(()=>tickClock(g),250);
 }
 function rematch(){
   if(phase!=='results')return;
@@ -363,16 +455,21 @@ function left(byMe,why){
   const was=phase!=='idle';
   if(byMe)send({t:'bye'});
   op++;gen++;phase='idle';round=0;opp=null;pending=[];
-  clearInterval(clock);clearTimeout(grace);
+  clearInterval(clock);clearTimeout(grace);clearTimeout(seedT);clearTimeout(tallyT);
   teardown();
-  bar.hidden=true;resEl.hidden=true;countEl.hidden=true;
+  bar.hidden=true;resEl.hidden=true;countEl.hidden=true;countEl.classList.remove('word');
   G.endVs();
   hint.textContent=why||(!byMe&&was?'Your friend left the match.':HINT);
   if(!byMe&&!was&&!dlg.hidden)say('Your friend disconnected.');
 }
 function abort(why){left(true,why)}
 
-G.hooks.onMove=({i,r,c})=>{if(phase==='play')send({t:'mv',n:round,k:sent++,i,r,c})};
+G.hooks.onMove=({i,r,c})=>{
+  if(phase!=='play')return;
+  send({t:'mv',n:round,g:seg,k:sent++,i,r,c});
+  myHist.push(G.score());myT.push(Date.now());mySnaps.push(G.snap());
+  drawThem();                        // finishing a set of ours may let us see more of the friend's board
+};
 G.hooks.onOut=()=>finishMe('Out of moves.');
 
 /* buttons */
