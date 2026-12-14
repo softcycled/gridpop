@@ -12,6 +12,8 @@ A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill
 - `game.js`: the game screen (drag and drop, keyboard, sound, saving)
 - `versus.js`: online 1v1 over PeerJS (WebRTC); no server of its own. Players send moves, each side replays the other's moves to score them, and the block seed is made from both players' secrets
 - `tools/simulate.js`: piece-generator balance simulation (`node tools/simulate.js 2000`); not deployed
+- `tools/simulate-opening.js`: game length and scores over time, solo and 1v1, per skill level, and the gentler opening (`node tools/simulate-opening.js 1000`); not deployed
+- `tools/simulate-skill.js`: does the better player win? Bots of six skill levels play 1v1 rounds under the real rules (`node tools/simulate-skill.js 3000`); not deployed
 - `tools/simulate-rounds.js`: round length and overtime simulation, bots racing the clock (`node tools/simulate-rounds.js 500`); not deployed
 - `tools/e2e/`: end-to-end test of solo play and online 1v1, including cheating attempts; not deployed
 

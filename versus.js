@@ -24,7 +24,7 @@ const $=id=>document.getElementById(id);
 // two CDNs serve the byte-identical file, so the one integrity hash covers both
 const PEER_SRCS=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'];
 const PEER_SRI='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
-const PROTO=4;                      // bump when messages or the piece generator change; mismatched versions refuse to play
+const PROTO=5;                      // bump when messages or the piece generator change; mismatched versions refuse to play
 const PRE='gridpop-room-';          // namespaces our room ids on the shared PeerJS server
 /* Round length, chosen with a simulation of bots racing the clock on the same blocks: the better
    player wins as often in 2:30 as in 3:00. A finish within CLOSE goes to overtime while both

@@ -45,7 +45,12 @@ const AWK=new Set(['T','SZ']);           // at most GEN.maxAwk of these in one s
    better player wins only 63–69%), difficulty ramps (harsher, no gain in who wins), and
    per-set caps on heavy or awkward pieces (more survival, but fewer wins for skill). */
 const PER_ROTATION=Object.fromEntries(FAMS.map(f=>[f,FAM[f].length]));
-const GEN={early:PER_ROTATION,late:PER_ROTATION,ramp:1,size:37,maxHeavy:3,maxAwk:3};
+/* Gentler opening, chosen with tools/simulate-opening.js: the first 7 sets (about the first
+   minute) have no 3×3, 5-long or big corner, and half the T and S pieces. On 3,000 games per
+   skill level, games stuck within a minute fall from 5–17% to 1–2%, and the better player's
+   1v1 win chance holds or rises (67–76% one level apart before, 67–77% after). */
+const OPENING={sets:7,w:{...PER_ROTATION,o3:0,l5:0,V5:0,T:2,SZ:2}};
+const GEN={early:PER_ROTATION,late:PER_ROTATION,ramp:1,size:37,maxHeavy:3,maxAwk:3,open:OPENING};
 
 const fits=(b,s,r,c)=>s.every(([y,x])=>{const rr=r+y,cc=c+x;return rr>=0&&cc>=0&&rr<N&&cc<N&&b[rr*N+cc]<0});
 const anyFit=(b,s)=>{for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(fits(b,s,r,c))return true;return false};
@@ -70,14 +75,20 @@ function buildDeck(n,rng,cfg){
   for(let i=deck.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));const x=deck[i];deck[i]=deck[j];deck[j]=x}
   return deck;
 }
+/* The first open.sets sets come from their own deck, built from open.w, so a round can
+   start gentler; the regular decks follow, unchanged. */
+function refill(s,rng,cfg){
+  const o=cfg.open;
+  s.deck=o&&s.n<o.sets?buildDeck(0,rng,{...cfg,early:o.w,late:o.w,size:3*(o.sets-s.n)}):buildDeck(s.n,rng,cfg);
+}
 function drawSet(s,rng,cfg){
   if(cfg.uniform)return[0,1,2].map(()=>({s:Math.floor(rng()*S.length),c:Math.floor(rng()*COLS.length)}));
   const set=[];let heavy=0,awk=0,skips=0;
   while(set.length<3){
-    if(!s.deck.length)s.deck=buildDeck(s.n,rng,cfg);
+    if(!s.deck.length)refill(s,rng,cfg);
     const f=s.deck.shift(),h=HEAVY.has(f),a=AWK.has(f);
     if(((h&&heavy>=cfg.maxHeavy)||(a&&awk>=cfg.maxAwk))&&skips++<12){
-      if(!s.deck.length)s.deck=buildDeck(s.n,rng,cfg);
+      if(!s.deck.length)refill(s,rng,cfg);
       s.deck.splice(1+Math.floor(rng()*s.deck.length),0,f);   // back into the deck, a little later
       continue;
     }
