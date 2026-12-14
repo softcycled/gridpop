@@ -35,3 +35,7 @@ It prints one PASS or FAIL line per check and exits 0 only when every check pass
 ## Deploying
 
 Vercel deploys automatically: every push to `main` goes live at the link above.
+
+## License
+
+MIT: see `LICENSE`.
