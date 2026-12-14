@@ -168,7 +168,7 @@ h1{font-size:30px}
 .vsinfo span{font:400 22px/1.15 var(--disp);font-variant-numeric:tabular-nums}
 #clock.low{color:var(--hot)}
 .vsbar button{margin-left:auto;padding:0 16px;font-size:14px}
-body.vs .best,body.vs #vsBtn,body.vs #undo,body.vs #new{display:none}
+body.vs .best,body.vs #vsBtn,body.vs #new{display:none}
 /* the 1v1 bar adds 74px; on short screens the keys row (only Sound, mid-match) makes way for the board */
 body.vs{--chrome:280px}
 @media(max-height:700px){body.vs{--chrome:226px}body.vs .btns{display:none}}

@@ -4,10 +4,10 @@ const E=window.GridpopEngine;   // engine.js: shapes, rules and the piece genera
 const{N,COLS,S,D,fits,anyFit,scan,lineCells,deal,applyMove,newVs}=E;
 const $=id=>document.getElementById(id);
 const bd=$('board'),tray=$('tray'),frame=$('frame'),over=$('over');
-const scoreEl=$('score'),bestEl=$('best'),undoBtn=$('undo'),sndBtn=$('snd');
+const scoreEl=$('score'),bestEl=$('best'),sndBtn=$('snd');
 const KEY='gridpop.v1',OLD_KEY='leadlight.v1'; // OLD_KEY holds saves from the first version
 const hooks={};
-let st,undo=null,sel=-1,cur={r:0,c:0},drag=null,mute=false,actx=null;
+let st,sel=-1,cur={r:0,c:0},drag=null,mute=false,actx=null;
 let kbd=false,pvKey='',marked=[],dealt=true;
 let mode='solo',locked=false,soloSt=null;
 
@@ -77,7 +77,6 @@ function drawStats(){
   scoreEl.textContent=st.sc;scoreEl.style.setProperty('--n',st.sc);
   scoreEl.style.setProperty('--fit',[1,1,1,1,.84,.7,.6,.52,.46,.4][Math.min(9,String(st.sc).length)]);   // long scores shrink to fit the phone header
   if(mode==='solo'){const b=String(Math.max(st.best,st.sc));bestEl.textContent=b;bestEl.style.setProperty('--fit',b.length>6?.8:1)}
-  undoBtn.disabled=!undo||mode==='vs';
 }
 function render(){drawBoard();drawTray();drawStats();pvKey='';if(sel>=0&&kbd)showPv()}
 const sndLbl=sndBtn.querySelector('.lbl');
@@ -200,10 +199,8 @@ function confetti(){
 function place(i,r,c,how){
   if(locked||st.over)return false;
   const p=st.t[i];if(!p||!fits(st.b,S[p.s],r,c))return false;
-  const before=mode==='vs'?null:JSON.parse(JSON.stringify(st));
   const put=S[p.s].map(([y,x])=>(r+y)*N+c+x),n0=st.n;
   const{gain,lines,hit,old}=applyMove(st,i,r,c);
-  undo=before;
   if(mode==='solo')st.best=Math.max(st.best,st.sc);
   sel=-1;dealt=st.n>n0;
   const out=st.over;
@@ -238,7 +235,7 @@ function place(i,r,c,how){
   if(mode==='vs'&&hooks.onMove)hooks.onMove({i,r,c});
   if(out){
     if(mode==='vs'){if(hooks.onOut)hooks.onOut()}
-    // let a last clear finish before the board goes dark; undo or a new game in the meantime cancels it
+    // let a last clear finish before the board goes dark; a new game in the meantime cancels it
     else if(lines&&!calm.matches){const s=st;setTimeout(()=>{if(st===s&&st.over&&over.hidden)showOver()},clearEnd)}
     else showOver();
   }
@@ -248,7 +245,6 @@ function showOver(){
   $('final').textContent=st.sc;
   const nb=st.sc>st.best0&&st.sc>0;
   $('overBest').textContent=nb?'New best score!':'Best: '+st.best;
-  $('overUndo').hidden=!undo;
   // the board goes dark in a wave from the top, then the panel comes up
   // its own delay variable: the last move's landing and clearing are still running on --dl
   cells.forEach((el,k)=>el.style.setProperty('--wd',(Math.floor(k/N)*45+(k%N)*12)+'ms'));
@@ -257,12 +253,7 @@ function showOver(){
   $('again').focus();
   if(nb)setTimeout(confetti,700);
 }
-function newGame(){cancelDrag();fresh();undo=null;sel=-1;over.hidden=true;dealt=true;render();save()}
-function doUndo(){
-  if(!undo||mode==='vs')return;
-  landGlide();cancelDrag();st=undo;undo=null;   // a piece still gliding in lands first, so undo takes back that move
-st.over=false;over.hidden=true;sel=-1;render();save();
-}
+function newGame(){cancelDrag();fresh();sel=-1;over.hidden=true;dealt=true;render();save()}
 
 /* drag and drop */
 function metrics(){const a=cells[0].getBoundingClientRect(),b=cells[1].getBoundingClientRect();return{x:a.left,y:a.top,cs:a.width,pitch:b.left-a.left}}
@@ -386,7 +377,6 @@ document.addEventListener('keydown',e=>{
   landGlide();
   if(st.over||locked||(e.target.closest&&e.target.closest('input,.dlg'))||document.querySelector('.dlg:not([hidden])'))return;
   if(e.key.length===1&&e.key>='1'&&e.key<='3'){kbd=true;select(+e.key-1);return}
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();doUndo();return}
   if(sel<0)return;
   const mv={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[e.key];
   if(mv){e.preventDefault();kbd=true;cur.r+=mv[0];cur.c+=mv[1];clampCur();showPv();return}
@@ -398,8 +388,6 @@ document.addEventListener('keydown',e=>{
   }else if(e.key==='Escape')select(sel);
 });
 
-undoBtn.addEventListener('click',doUndo);
-$('overUndo').addEventListener('click',doUndo);
 $('new').addEventListener('click',newGame);
 $('again').addEventListener('click',newGame);
 sndBtn.addEventListener('click',()=>{mute=!mute;setSound();save()});
@@ -407,7 +395,6 @@ sndBtn.addEventListener('click',()=>{mute=!mute;setSound();save()});
 function start(data){
   const saved=load();
   st=(data&&valid(data.st)?norm(data.st):null)||saved||demo(0);
-  if(data&&valid(data.undo))undo=norm(data.undo);
   if(st.t.every(p=>!p))deal(st);
   setSound();render();
   if(st.over)showOver();
@@ -430,7 +417,7 @@ window.Gridpop={
     cancelDrag();
     if(mode==='solo'){soloSt=st;save()}
     mode='vs';
-    st=newVs(seed);undo=null;sel=-1;locked=true;over.hidden=true;
+    st=newVs(seed);sel=-1;locked=true;over.hidden=true;
     document.body.classList.add('vs');
     render();
   },
@@ -440,12 +427,12 @@ if(sel>=0)select(sel);clearPv()},
   endVs(){
     if(mode!=='vs')return;
     cancelDrag();
-    mode='solo';locked=false;undo=null;sel=-1;over.hidden=true;
+    mode='solo';locked=false;sel=-1;over.hidden=true;
     document.body.classList.remove('vs');
     st=soloSt||load()||demo(0);soloSt=null;
     render();if(st.over)showOver();
   }
 };
-window.claude?.hot?.snapshot?.(()=>({st:mode==='vs'?soloSt:st,undo:mode==='vs'?null:undo}));
+window.claude?.hot?.snapshot?.(()=>({st:mode==='vs'?soloSt:st}));
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }

@@ -67,8 +67,9 @@ async function arm(w){
   log(ad.querySelectorAll('.cell.hl').length===8,'solo: preview highlights the row it would clear');
   key(a,'Enter');
   log(sc(ad)===12,'solo: domino completes the bottom row, score 2 + 10 = '+sc(ad));
-  $a('undo').click();
-  log(sc(ad)===0&&ad.querySelectorAll('.cell.f').length===20,'solo: undo restores score and board');
+  log(!$a('undo')&&!$a('overUndo'),'solo: no undo button');
+  a.document.dispatchEvent(new a.KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));
+  log(sc(ad)===12,'solo: Ctrl+Z takes nothing back');
   a.localStorage.setItem('gridpop.v1','{"st":{"b":[1,2],"t":"x"}}');
   B.src='/index.html?r=1';
   await wait(300);await until(()=>booted(B)&&B.contentWindow.location.search==='?r=1',8000);
@@ -255,7 +256,7 @@ async function arm(w){
   log(ok&&($b('hint').dataset.why||'').includes('changed its seed')&&$b('hint').textContent.includes('stopped responding'),'integrity: guest cancels when the host changes its seed, with a plain message ("'+$b('hint').textContent+'")');
   log($a('hint').textContent.includes('left'),'vs: host is told the match ended ("'+$a('hint').textContent+'")');
   log(!ad.body.classList.contains('vs')&&!bd.body.classList.contains('vs'),'vs: both back to solo');
-  log(sc(ad)===0&&ad.querySelectorAll('.cell.f').length===20,'vs: host solo game restored as it was');
+  log(sc(ad)===12&&ad.querySelectorAll('.cell.f').length===14,'vs: host solo game restored as it was');
 
   /* ---------- invite link while the host is away ----------
      The host leaves the game to send the link; the browser pauses the page, it drops off the matchmaking
