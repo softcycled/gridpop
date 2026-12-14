@@ -49,7 +49,7 @@ const ROOM_WAIT=120000;              // a guest keeps knocking this long on a ro
 const KNOCK=3000;                    // ms between knocks; the server itself takes about 5 s to say a room is not there
 const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const app=document.querySelector('.app'),dlg=$('vsDlg'),hint=$('hint'),HINT=hint.textContent;
-const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),resEl=$('vsOver'),rematchBtn=$('rematch'),noteEl=$('vsNote');
+const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),resEl=$('vsOver'),rematchBtn=$('rematch');
 /* phase: idle → ready (versions agreed) → seed (commit-reveal) → count → play → results → seed … */
 let seg=0;                           // 0 in regulation, then 1, 2 for each overtime
 let peer=null,conn=null,host=false,phase='idle',round=0,gen=0,op=0,clock=0,grace=0,helloT=0,goAt=0,ends=0,lib=null;
@@ -418,9 +418,11 @@ function checkEnd(){
   const ot=seg?' in overtime':'';
   $('vsRes').textContent=mine>theirs?'You win'+ot+'!':mine<theirs?'Your friend wins'+ot:'It’s a draw';
   $('vsMe').textContent=mine;$('vsThem').textContent=theirs;
+  $('vsMe').parentNode.parentNode.style.setProperty('--len',Math.max(4,String(mine).length,String(theirs).length));   // long scores shrink to fit
   $('vsSeries').textContent='Rounds won: you '+wins.me+', friend '+wins.them;
   const all=[...new Set([...kept,...notes])];        // a rule break carries into overtime: say it once
-  noteEl.textContent=all.join(' ');noteEl.hidden=!all.length;
+  // why a move was not counted stays out of sight: the players see only the result
+  resEl.dataset.why=all.join(' ');if(all.length)console.info('Gridpop 1v1:',all.join(' '));
   resEl.hidden=false;
   hint.textContent=HINT;
   rematchBtn.focus();
@@ -449,7 +451,7 @@ function overtime(){
 function rematch(){
   if(phase!=='results')return;
   if(host)newRound();
-  else{send({t:'again'});rematchBtn.disabled=true;rematchBtn.textContent='Waiting for friend…'}
+  else{send({t:'again'});rematchBtn.disabled=true;rematchBtn.textContent='Waiting…'}
 }
 function left(byMe,why){
   const was=phase!=='idle';
@@ -462,7 +464,11 @@ function left(byMe,why){
   hint.textContent=why||(!byMe&&was?'Your friend left the match.':HINT);
   if(!byMe&&!was&&!dlg.hidden)say('Your friend disconnected.');
 }
-function abort(why){left(true,why)}
+// a round the friend's game broke ends with a plain message; the reason goes to the console
+function abort(why){
+  hint.dataset.why=why;console.info('Gridpop 1v1:',why);
+  left(true,'The match ended because your friend’s game stopped responding. Start a new match to keep playing.');
+}
 
 G.hooks.onMove=({i,r,c})=>{
   if(phase!=='play')return;

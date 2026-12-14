@@ -41,6 +41,7 @@ async function arm(w){
   const key=(w,k)=>w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:k,bubbles:true}));
   const sc=d=>+d.getElementById('score').textContent;
   const vis=el=>!el.hidden;
+  const why=d=>d.getElementById('vsOver').dataset.why||'';   // the reason a move was not counted, kept out of sight
   const inOT=d=>/^Overtime/.test(d.getElementById('hint').textContent);
   /* end the round: jump both clocks past its end, and again past each overtime it goes into (a tie in
      these tiny test scores goes to overtime), then put the clocks back once both show the result */
@@ -135,7 +136,7 @@ async function arm(w){
   const sa=sc(ad),sb=sc(bd),want=sa>sb?['You win!','Your friend wins']:sa<sb?['Your friend wins','You win!']:['It’s a draw','It’s a draw'];
   const verdict=d=>d.getElementById('vsRes').textContent.replace(' in overtime','');
   log(ok&&verdict(ad)===want[0]&&verdict(bd)===want[1],`round 1: time up, results agree (host ${sa} "${$a('vsRes').textContent}", guest ${sb} "${$b('vsRes').textContent}")`);
-  log($a('vsNote').hidden&&$b('vsNote').hidden,'round 1: honest round has no integrity notes');
+  log(!why(ad)&&!why(bd),'round 1: honest round has no integrity notes');
   key(a,'1');key(a,'Enter');
   log(sc(ad)===sa,'round 1: no moves accepted after the round ends');
 
@@ -157,8 +158,8 @@ async function arm(w){
   log(+$a('themSc').textContent===legit,'integrity: host ignored the illegal move and everything after it (still '+$a('themSc').textContent+')');
   ok=await endRound(a,b);
   log(ok&&+$a('vsThem').textContent===legit,'integrity: host\'s result counts only the legal moves ('+$a('vsThem').textContent+', not 99999)');
-  const note2=$a('vsNote').textContent;
-  log(vis($a('vsNote'))&&note2.includes('breaks the rules')&&note2.includes('claimed 99999'),'integrity: host is told why ("'+note2+'")');
+  const note2=why(ad);
+  log(note2.includes('breaks the rules')&&note2.includes('claimed 99999')&&!$a('vsOver').textContent.includes('rules'),'integrity: host records why, out of sight ("'+note2+'")');
 
   /* ---------- round 3: guest sends a move after time is up ---------- */
   $b('rematch').click();
@@ -176,9 +177,9 @@ async function arm(w){
   ok=await until(()=>vis($a('vsOver'))&&vis($b('vsOver')),8000);
   a.Date.now=realA;b.Date.now=realB;
   log(ok&&+$a('vsThem').textContent===before&&sc(bd)>before,'integrity: host did not count the move sent after time ran out (counted '+$a('vsThem').textContent+', guest screen '+sc(bd)+')');
-  log($a('vsNote').textContent.includes('after time ran out'),'integrity: host is told ("'+$a('vsNote').textContent+'")');
+  log(why(ad).includes('after time ran out'),'integrity: host records it ("'+why(ad)+'")');
   // that move was sent long before the guest's time ran out, so lag cannot explain dropping it
-  log(+$b('vsMe').textContent===sc(bd)&&$b('vsNote').textContent.includes('does not explain'),'integrity: guest does not accept an uncounted move that lag cannot explain (guest result '+$b('vsMe').textContent+', "'+$b('vsNote').textContent+'")');
+  log(+$b('vsMe').textContent===sc(bd)&&why(bd).includes('does not explain'),'integrity: guest does not accept an uncounted move that lag cannot explain (guest result '+$b('vsMe').textContent+', "'+why(bd)+'")');
 
   /* ---------- round 4: a lag spike at the buzzer ---------- */
   $b('rematch').click();
@@ -206,7 +207,7 @@ async function arm(w){
   const agree=$a('vsMe').textContent===$b('vsThem').textContent&&$a('vsThem').textContent===$b('vsMe').textContent
     &&({'You win!':'Your friend wins','Your friend wins':'You win!','It’s a draw':'It’s a draw'})[verdict(ad)]===verdict(bd);
   log(agree,'round 4: both screens agree on the result (host "'+$a('vsRes').textContent+'", guest "'+$b('vsRes').textContent+'")');
-  log($b('vsNote').textContent.includes('slow connection')&&!$a('vsNote').textContent.includes('claimed'),'round 4: guest is told why ("'+$b('vsNote').textContent+'"), host sees no false accusation ("'+$a('vsNote').textContent+'")');
+  log(why(bd).includes('slow connection')&&!why(ad).includes('claimed'),'round 4: guest records why ("'+why(bd)+'"), host records no false accusation ("'+why(ad)+'")');
 
   /* ---------- round 5: overtime, decided in it ---------- */
   const clocks=()=>{let off=0;return()=>{off+=200000;a.Date.now=()=>realA()+off;b.Date.now=()=>realB()+off}};
@@ -251,7 +252,7 @@ async function arm(w){
   a.__tamper=m=>m.t==='reveal'?{...m,s:'0'.repeat(32)}:m;
   $b('rematch').click();
   ok=await until(()=>$b('vsBar').hidden&&$a('vsBar').hidden,10000);
-  log(ok&&$b('hint').textContent.includes('changed its seed'),'integrity: guest cancels when the host changes its seed ("'+$b('hint').textContent+'")');
+  log(ok&&($b('hint').dataset.why||'').includes('changed its seed')&&$b('hint').textContent.includes('stopped responding'),'integrity: guest cancels when the host changes its seed, with a plain message ("'+$b('hint').textContent+'")');
   log($a('hint').textContent.includes('left'),'vs: host is told the match ended ("'+$a('hint').textContent+'")');
   log(!ad.body.classList.contains('vs')&&!bd.body.classList.contains('vs'),'vs: both back to solo');
   log(sc(ad)===0&&ad.querySelectorAll('.cell.f').length===20,'vs: host solo game restored as it was');
@@ -285,7 +286,7 @@ async function arm(w){
   $b2('rematch').click();
   ok=ok&&await until(()=>$b2('vsBar').hidden&&$a('vsBar').hidden,10000);
   const took=((Date.now()-asked)/1000).toFixed(1);
-  log(ok&&/took too long/.test($b2('hint').textContent),'integrity: guest cancels after '+took+' s when the host does not reveal ("'+$b2('hint').textContent+'")');
+  log(ok&&/took too long/.test($b2('hint').dataset.why||'')&&$b2('hint').textContent.includes('stopped responding'),'integrity: guest cancels after '+took+' s when the host does not reveal ("'+$b2('hint').textContent+'")');
   a.__tamper=null;
 
   /* ---------- invite link while the host's page is frozen ----------

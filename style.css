@@ -22,7 +22,7 @@ html,body{height:100%}
 body{margin:0;display:grid;place-items:center;padding:8px;background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' fill='%23fff' fill-opacity='.055'%3E%3Cpath d='M20 30h28v28H20zm30 0h28v28H50zm0 30h28v28H50zM150 120h28v28h-28zm0 30h28v28h-28zm0 30h28v28h-28zm30 30h28v28h-28zm-30 0h28v28h-28zM170 20h28v28h-28zm30 0h28v28h-28zM40 160h28v28H40z'/%3E%3C/svg%3E");-webkit-touch-callout:none;color:var(--ink);font:600 16px/1.5 var(--ui);overflow-x:clip;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 /* the case */
 .app{position:relative;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:10px;max-width:100%;padding:10px 10px 12px;border-radius:28px;background:linear-gradient(180deg,#fffaf1,var(--shell) 25%,var(--shade));box-shadow:inset 0 2px 0 #fff,0 7px 0 var(--rim),0 8px 0 rgba(60,30,10,.15),0 26px 50px rgba(8,14,70,.5)}
-.top{width:calc(var(--bs) + 20px);max-width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"t s b" "v v v";align-items:center;column-gap:8px;padding:0 4px}
+.top{width:calc(var(--bs) + 20px);max-width:100%;display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);grid-template-areas:"t s b" "v v v";align-items:center;column-gap:8px;padding:0 4px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 h1{grid-area:t;justify-self:start;display:flex;align-items:center;gap:7px;margin:0;font:400 clamp(20px,4.2vw,30px)/1.05 var(--disp);letter-spacing:-.01em}
 .mark{display:grid;grid-template-columns:repeat(2,.42em);gap:.07em;flex:none}
@@ -30,7 +30,7 @@ h1{grid-area:t;justify-self:start;display:flex;align-items:center;gap:7px;margin
 .mark i:nth-child(1){background:var(--hot)}.mark i:nth-child(2){background:var(--sun)}.mark i:nth-child(3){background:#2ec4f1}.mark i:nth-child(4){background:#3ddc84}
 .best{grid-area:b;justify-self:end;display:grid;justify-items:end;line-height:1;gap:1px;padding:5px 10px;border-radius:12px;background:rgba(42,24,56,.07);box-shadow:inset 0 2px 0 rgba(42,24,56,.08)}
 .best small{font-size:12px;font-weight:800;color:var(--mut)}
-.best span{font:400 18px/1.1 var(--disp);font-variant-numeric:tabular-nums}
+.best span{font:400 calc(18px*var(--fit,1))/1.1 var(--disp);font-variant-numeric:tabular-nums}
 /* the score counts up: the real number is the text (for screen readers and tests), the counter draws it */
 .score{grid-area:s;justify-self:center;font:400 46px/1 var(--disp);font-variant-numeric:tabular-nums}
 #score{font-size:0;counter-reset:n var(--n);transition:--n .5s cubic-bezier(.2,.7,.3,1)}
@@ -126,7 +126,7 @@ body{--bs:clamp(300px,calc(100svh - 250px),620px);--ts:calc(var(--bs)/8*.34)}
 h1{font-size:30px}
 .best{display:flex;align-items:baseline;gap:8px;padding:4px 14px}
 .best small{font-size:13px}
-.best span{font-size:20px}
+.best span{font-size:calc(20px*var(--fit,1))}
 #score::after{font-size:clamp(56px,10vw,80px)}
 .btns{gap:10px}
 .btns button{padding:0 20px;font-size:15px}
@@ -155,15 +155,14 @@ body.vs{--chrome:280px}
 #count[hidden]{display:none}
 #count.word{font-size:clamp(28px,calc(var(--bs)*.17),76px);-webkit-text-stroke-width:7px}   /* "Overtime" instead of a digit */
 /* results: the text spans the panel, the two keys sit side by side, and the title stays on one
-   line, so even a long integrity note fits a small board */
+   line, so it all fits a small board */
 #vsOver{grid-template-columns:auto auto;column-gap:10px;padding:10px;overflow:auto;align-content:safe center}
 #vsOver>*{grid-column:1/-1}
 #vsOver>button{grid-column:auto;align-self:start;margin-top:4px}
-#vsOver h2{margin:0;font:400 min(40px,calc(var(--bs)*.1))/1.05 var(--disp);white-space:nowrap}
+#vsOver h2{margin:0;max-width:calc(var(--bs) - 24px);font:400 min(40px,calc(var(--bs)*.1))/1.05 var(--disp);text-wrap:balance}
 .tally{display:flex;gap:28px}
 .tally p,#vsSeries{margin:0;color:var(--lite);font-weight:800}
-.tally b{display:block;font:400 min(52px,calc(var(--bs)*.13))/1.05 var(--disp);color:var(--sun)}
-#vsOver .note{max-width:36ch;margin:0;color:var(--sun);font-size:13px;line-height:1.35;font-weight:800}
+.tally b{display:block;font:400 min(52px,calc(var(--bs)*.13),calc(var(--bs)*.6/var(--len,4)))/1.05 var(--disp);color:var(--sun)}
 #vsOver .go,.card .go{font-size:17px;padding:0 28px}
 #vsOver .go{padding:0 22px}
 #vsOver button:disabled{opacity:.6;cursor:default}

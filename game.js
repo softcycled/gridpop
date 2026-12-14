@@ -75,8 +75,8 @@ function drawTray(){
 }
 function drawStats(){
   scoreEl.textContent=st.sc;scoreEl.style.setProperty('--n',st.sc);
-  scoreEl.style.setProperty('--fit',[1,1,1,1,.84,.7,.6][Math.min(6,String(st.sc).length)]);   // long scores shrink to fit the phone header
-  if(mode==='solo')bestEl.textContent=Math.max(st.best,st.sc);
+  scoreEl.style.setProperty('--fit',[1,1,1,1,.84,.7,.6,.52,.46,.4][Math.min(9,String(st.sc).length)]);   // long scores shrink to fit the phone header
+  if(mode==='solo'){const b=String(Math.max(st.best,st.sc));bestEl.textContent=b;bestEl.style.setProperty('--fit',b.length>6?.8:1)}
   undoBtn.disabled=!undo||mode==='vs';
 }
 function render(){drawBoard();drawTray();drawStats();pvKey='';if(sel>=0&&kbd)showPv()}
