@@ -1,7 +1,7 @@
 /* VOICE occasion: a loud, cheerful toy you hold
    IDEA the game is one moulded plastic toy: a cream case with the board and the tray
-        sunk into it as dark recesses, chunky glossy blocks that click in, keys you press
-   PICTURE the board itself; each block has a lit top, a dark base you can see and a glint
+        sunk into it as dark recesses, chunky bevelled blocks that click in, keys you press
+   PICTURE the board itself: bevelled blocks with a light top-left edge and a dark bottom-right edge
    LIGHT from above: top edges light, base faces dark, recesses shadowed along their top lip
    COLOUR cobalt ground (flat, to the edges), cream case, ink-plum recesses, seven candy
           blocks; sun yellow for the main key, tomato for the sharp accent
@@ -14,7 +14,7 @@
 @property --n{syntax:'<integer>';inherits:false;initial-value:0}
 :root{color-scheme:light;--field:#2f47cf;--field2:#3a54dc;--shell:#fff4e1;--shade:#f3dfbe;--rim:#d9b98b;--ink:#2a1838;--mut:#836a74;--lite:#e6d6ec;--board:#2a1838;--hole:#3a2650;--sun:#ffc531;--sun2:#d4900f;--hot:#ff5a3c;--hot2:#c23a20;--gap:3px;--disp:"Titan One","Arial Rounded MT Bold",system-ui,sans-serif;--ui:Figtree,system-ui,sans-serif}
 /* on body, not :root, so body.vs can change --chrome and the board resizes */
-body{--chrome:206px;--bs:clamp(200px,min(calc(100vw - 52px),calc((100svh - var(--chrome))/1.3)),560px);--ts:calc(var(--bs)/8*.42);--bv:calc(var(--bs)/110)}
+body{--chrome:206px;--bs:clamp(200px,min(calc(100vw - 52px),calc((100svh - var(--chrome))/1.3)),560px);--ts:calc(var(--bs)/8*.42);--bv:calc(var(--bs)/90)}
 @supports not (height:100svh){body{--bs:clamp(200px,min(calc(100vw - 52px),calc((100vh - var(--chrome))/1.3)),560px)}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -22,7 +22,7 @@ html,body{height:100%}
 body{margin:0;display:grid;place-items:center;padding:8px;background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' fill='%23fff' fill-opacity='.055'%3E%3Cpath d='M20 30h28v28H20zm30 0h28v28H50zm0 30h28v28H50zM150 120h28v28h-28zm0 30h28v28h-28zm0 30h28v28h-28zm30 30h28v28h-28zm-30 0h28v28h-28zM170 20h28v28h-28zm30 0h28v28h-28zM40 160h28v28H40z'/%3E%3C/svg%3E");-webkit-touch-callout:none;color:var(--ink);font:600 16px/1.5 var(--ui);overflow-x:clip;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 /* the case */
 .app{position:relative;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:10px;max-width:100%;padding:10px 10px 12px;border-radius:28px;background:linear-gradient(180deg,#fffaf1,var(--shell) 25%,var(--shade));box-shadow:inset 0 2px 0 #fff,0 7px 0 var(--rim),0 8px 0 rgba(60,30,10,.15),0 26px 50px rgba(8,14,70,.5)}
-.top{width:calc(var(--bs) + 20px);max-width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"t s b" "v v v";align-items:center;column-gap:8px;padding:0 4px}
+.top{width:calc(var(--bs) + 20px);max-width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"t s b" "v v v";align-items:center;column-gap:8px;padding:0 4px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 h1{grid-area:t;justify-self:start;display:flex;align-items:center;gap:7px;margin:0;font:400 clamp(20px,4.2vw,30px)/1.05 var(--disp);letter-spacing:-.01em}
 .mark{display:grid;grid-template-columns:repeat(2,.42em);gap:.07em;flex:none}
@@ -36,39 +36,21 @@ h1{grid-area:t;justify-self:start;display:flex;align-items:center;gap:7px;margin
 #score{font-size:0;counter-reset:n var(--n);transition:--n .5s cubic-bezier(.2,.7,.3,1)}
 #score::after{content:counter(n);content:counter(n) / "";font-size:calc(46px*var(--fit,1))}
 .frame{position:relative;padding:10px;border-radius:20px;background:var(--board);box-shadow:inset 0 4px 0 rgba(0,0,0,.45),inset 0 0 0 1px rgba(0,0,0,.3),0 -2px 0 rgba(150,100,50,.25),0 2px 0 #fff}
-.board{position:relative;width:var(--bs);height:var(--bs);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);gap:var(--gap);touch-action:none;--u:calc((var(--bs) - 7*var(--gap))/8);--g:var(--gap)}
-.cell{position:relative;--rad:calc(var(--u)*.2);border-radius:var(--rad);background:var(--hole);box-shadow:inset 0 2px 2px rgba(0,0,0,.4),inset 0 -1px 0 rgba(255,255,255,.05)}
-/* a block: lit top, a dark base you can see and a contact shadow.
-   --u is one square, --g the gap between squares. The squares of one piece join into one
-   shape: a square with a neighbour to its right (r) or below (b) reaches across the gap
-   (and 1px under it, so no hairline shows), and the corners, light top edge (s1), dark base
-   (s2) and shadow (s3) are only drawn on the piece's outside edges. t and l mark neighbours
-   above and to the left; n is explained below. */
-.cell.f,.cell.pv,.pc i,.cell.pop::after{--rad:calc(var(--u)*.2);border-radius:var(--rad);--lt:color-mix(in srgb,var(--c) 72%,#fff);background:var(--c);background:linear-gradient(180deg,var(--lt),var(--c) 40%);
-  --s1:inset 0 var(--bv) 0 color-mix(in srgb,var(--c) 50%,#fff);--s2:inset 0 calc(var(--bv)*-2) 0 color-mix(in srgb,var(--c) 62%,#25062e);--s3:0 calc(var(--bv)*.9) 0 rgba(10,0,20,.5);
-  --sh:var(--s1),var(--s2),var(--s3);box-shadow:var(--sh)}
-:is(.cell.f,.cell.pv,.pc i).t{--s1:0 0 transparent;border-top-left-radius:0;border-top-right-radius:0}
-:is(.cell.f,.cell.pv,.pc i).l{border-top-left-radius:0;border-bottom-left-radius:0}
-:is(.cell.f,.cell.pv,.pc i).r{margin-right:calc(var(--g)*-1 - 1px);border-top-right-radius:0;border-bottom-right-radius:0}
-:is(.cell.f,.cell.pv,.pc i).b{margin-bottom:calc(var(--g)*-1 - 1px);--s2:0 0 transparent;--s3:0 0 transparent;border-bottom-left-radius:0;border-bottom-right-radius:0}
-:is(.cell.f,.cell.pv,.pc i).t{background:var(--c)}
-/* n: reaching right and down would also fill the inside corner of a T or L; cut it back */
-:is(.cell.f,.cell.pv,.pc i).n{--k:calc(100% - var(--g) - 1px);clip-path:polygon(0 0,100% 0,100% var(--k),var(--k) var(--k),var(--k) 100%,0 100%)}
-.pc i{position:relative;--bv:calc(var(--u)/11)}
-.ghost .pc i{--bv:calc(var(--bs)/110)}
-.ghost .pc i:not(.b){box-shadow:var(--sh),0 calc(var(--bs)/26) 0 rgba(10,0,30,.25)}
+.board{position:relative;width:var(--bs);height:var(--bs);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);gap:var(--gap);touch-action:none}
+.cell{position:relative;border-radius:5px;background:var(--hole);box-shadow:inset 0 2px 3px rgba(0,0,0,.35)}
+/* a block: a bevel with a light top-left edge and a dark bottom-right edge */
+.cell.f,.cell.pv,.pc i,.cell.pop::after{border-radius:5px;background:var(--c);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 80%,#fff) 0,var(--c) 45%,var(--c) 100%);--sh:inset var(--bv) var(--bv) 0 rgba(255,255,255,.35),inset calc(var(--bv)*-1) calc(var(--bv)*-1) 0 rgba(0,0,0,.28);box-shadow:var(--sh)}
+.pc i{--bv:calc(var(--ts)/9);border-radius:3px}
+.ghost .pc i{--bv:calc(var(--bs)/90);border-radius:5px;box-shadow:var(--sh),0 calc(var(--bs)/30) calc(var(--bs)/40) rgba(10,0,30,.3)}
 .cell.pv{opacity:.72}
-/* lines that will clear shimmer */
-.cell.hl::after{content:"";position:absolute;inset:0;border-radius:inherit;background:#fff;opacity:.1;animation:glow .7s ease-in-out infinite alternate}
-.cell.hl{box-shadow:var(--sh),0 0 0 2px #fff}
-@keyframes glow{to{opacity:.4}}
+.cell.hl{filter:brightness(1.3) saturate(1.2);box-shadow:inset var(--bv) var(--bv) 0 rgba(255,255,255,.5),inset calc(var(--bv)*-1) calc(var(--bv)*-1) 0 rgba(0,0,0,.2),0 0 0 2px #fff}
 .cell.bad{background:color-mix(in srgb,var(--hot) 30%,var(--hole))}
-/* placing: the piece drops in as one (squares move together, so it never comes apart) */
-.cell.land{animation:land .3s cubic-bezier(.3,1.5,.5,1) both}
-@keyframes land{0%{transform:translateY(-14%) scale(1.05)}55%{transform:translateY(3%)}100%{transform:none}}
+/* placing: blocks drop in and squash */
+.cell.land{animation:land .32s cubic-bezier(.3,1.4,.5,1) var(--dl,0s) both}
+@keyframes land{0%{transform:scale(1.22) translateY(-8%)}45%{transform:scale(.9)}100%{transform:none}}
 /* clearing: a white flash, then the block bursts; --dl sweeps outward from the piece */
 .cell.pop::after{content:"";position:absolute;inset:0;z-index:1;animation:pop .42s cubic-bezier(.4,0,.7,.4) var(--dl,0s) both}
-.cell.pop::before{content:"";position:absolute;inset:-1px;z-index:2;border-radius:var(--rad);background:#fff;animation:flash .3s ease-out var(--dl,0s) both}
+.cell.pop::before{content:"";position:absolute;inset:-1px;z-index:2;border-radius:5px;background:#fff;animation:flash .3s ease-out var(--dl,0s) both}
 @keyframes pop{0%{transform:none}25%{transform:scale(1.18)}100%{transform:scale(.1) rotate(35deg);opacity:0}}
 @keyframes flash{0%{opacity:0}15%{opacity:.95}100%{opacity:0}}
 /* game over: the blocks darken in a wave */
@@ -134,6 +116,7 @@ body{--bs:clamp(180px,calc(100svh - 56px),560px);--ts:calc(var(--bs)/8*.40);padd
 .side{grid-area:side;align-self:start;width:max(calc(var(--ts)*16.8 + 30px),300px)}
 .hint{display:none}
 h1{font-size:22px}
+.top{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t b" "s s" "v v"}   /* the score gets its own row: a long one would hit the title */
 #score::after{font-size:calc(40px*var(--fit,1))}
 }
 @media(min-width:880px) and (min-height:560px){
@@ -170,13 +153,19 @@ body.vs{--chrome:280px}
 @media(max-height:700px){body.vs{--chrome:226px}body.vs .btns{display:none}}
 #count{position:absolute;inset:0;z-index:6;display:grid;place-items:center;border-radius:20px;background:rgba(30,14,42,.5);font:400 clamp(80px,18vw,150px)/1 var(--disp);color:#fff;-webkit-text-stroke:10px var(--ink);paint-order:stroke fill;text-shadow:0 8px 0 var(--ink)}
 #count[hidden]{display:none}
-#count.word{font-size:clamp(40px,11vw,76px);-webkit-text-stroke-width:7px}   /* "Overtime" instead of a digit */
-#vsOver h2{margin:0;font:400 min(40px,calc(var(--bs)*.12))/1.05 var(--disp)}
+#count.word{font-size:clamp(28px,calc(var(--bs)*.17),76px);-webkit-text-stroke-width:7px}   /* "Overtime" instead of a digit */
+/* results: the text spans the panel, the two keys sit side by side, and the title stays on one
+   line, so even a long integrity note fits a small board */
+#vsOver{grid-template-columns:auto auto;column-gap:10px;padding:10px;overflow:auto;align-content:safe center}
+#vsOver>*{grid-column:1/-1}
+#vsOver>button{grid-column:auto;align-self:start;margin-top:4px}
+#vsOver h2{margin:0;font:400 min(40px,calc(var(--bs)*.1))/1.05 var(--disp);white-space:nowrap}
 .tally{display:flex;gap:28px}
 .tally p,#vsSeries{margin:0;color:var(--lite);font-weight:800}
-.tally b{display:block;font:400 min(52px,calc(var(--bs)*.15))/1.05 var(--disp);color:var(--sun)}
-#vsOver .note{max-width:32ch;margin:0;color:var(--sun);font-size:14px;font-weight:800}
+.tally b{display:block;font:400 min(52px,calc(var(--bs)*.13))/1.05 var(--disp);color:var(--sun)}
+#vsOver .note{max-width:36ch;margin:0;color:var(--sun);font-size:13px;line-height:1.35;font-weight:800}
 #vsOver .go,.card .go{font-size:17px;padding:0 28px}
+#vsOver .go{padding:0 22px}
 #vsOver button:disabled{opacity:.6;cursor:default}
 .dlg{position:fixed;inset:0;z-index:20;display:grid;place-items:center;overflow-y:auto;padding:16px;background:rgba(20,10,40,.72);animation:fade .2s both}
 .dlg[hidden]{display:none}

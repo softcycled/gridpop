@@ -16,7 +16,7 @@ const cells=[...bd.children];
 
 function fresh(){
   const best=st?Math.max(st.best,st.sc):0;
-  st={b:Array(N*N).fill(-1),g:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false,n:0,deck:[]};
+  st={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false,n:0,deck:[]};
   deal(st);
 }
 function demo(best){
@@ -24,16 +24,7 @@ function demo(best){
   const put=(r,c,k)=>b[r*N+c]=k;
   [0,1,2,3,4,5].forEach(c=>put(7,c,[2,4,2,0,5,3][c]));
   [[6,0,4],[6,1,2],[6,2,5],[6,5,1],[6,7,3],[5,0,2],[5,1,6],[5,6,3],[5,7,3],[4,0,5],[4,7,0],[3,7,0],[2,3,1],[2,4,1]].forEach(a=>put(...a));
-  // the demo has no move history: treat touching squares of one colour as one piece
-  const g=Array(N*N).fill(-1);let id=0;
-  for(let i=0;i<N*N;i++){
-    if(b[i]<0||g[i]>=0)continue;
-    const q=[i];g[i]=id;
-    while(q.length){const k=q.pop(),y=Math.floor(k/N),x=k%N;
-      for(const[dy,dx]of[[1,0],[-1,0],[0,1],[0,-1]]){const yy=y+dy,xx=x+dx,j=yy*N+xx;if(yy>=0&&xx>=0&&yy<N&&xx<N&&g[j]<0&&b[j]===b[i]){g[j]=id;q.push(j)}}}
-    id++;
-  }
-  return{b,g,t:[{s:1,c:1},{s:9,c:6},{s:25,c:4}],sc:0,best,best0:best,combo:0,miss:0,over:false,n:1,deck:[]};
+  return{b,t:[{s:1,c:1},{s:9,c:6},{s:25,c:4}],sc:0,best,best0:best,combo:0,miss:0,over:false,n:1,deck:[]};
 }
 
 /* saved games come from storage or a hot reload: check them before trusting them */
@@ -46,8 +37,7 @@ function norm(v){
     best0:Number.isFinite(v.best0)?v.best0:(sc>=best?0:best),
     combo:Math.max(0,v.combo|0),miss:Math.max(0,v.miss|0),over:!!v.over,
     n:Number.isInteger(v.n)&&v.n>=0?v.n:0,
-    deck:Array.isArray(v.deck)&&v.deck.length<=200&&v.deck.every(f=>E.FAMS.includes(f))?v.deck.slice():[],
-    g:Array.isArray(v.g)&&v.g.length===N*N&&v.g.every(Number.isInteger)?v.g.slice():Array(N*N).fill(-1)};
+    deck:Array.isArray(v.deck)&&v.deck.length<=200&&v.deck.every(f=>E.FAMS.includes(f))?v.deck.slice():[]};
 }
 function load(){
   for(const k of [KEY,OLD_KEY]){
@@ -61,28 +51,13 @@ function save(){
 }
 
 /* drawing */
-/* which sides of square (y,x) join another square of the same piece (see style.css) */
-const SIDES=['t','r','b','l','n'];
-function links(has,y,x){
-  const T=has(y-1,x),R=has(y,x+1),B=has(y+1,x),L=has(y,x-1);
-  return (T?' t':'')+(R?' r':'')+(B?' b':'')+(L?' l':'')+(R&&B&&!has(y+1,x+1)?' n':'');
-}
-const shapeHas=s=>{const set=new Set(s.map(q=>q[0]*N+q[1]));return(y,x)=>y>=0&&x>=0&&x<N&&set.has(y*N+x)};
 function pieceHTML(p,size,gap){
-  const{w,h}=D[p.s],has=shapeHas(S[p.s]);
-  return `<div class="pc" style="grid-template-columns:repeat(${w},${size});grid-template-rows:repeat(${h},${size});gap:${gap};--c:${COLS[p.c]};--u:${size};--g:${gap}">${S[p.s].slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(q=>`<i class="${links(has,q[0],q[1]).trim()}" style="grid-area:${q[0]+1}/${q[1]+1}"></i>`).join('')}</div>`;
+  const{w,h}=D[p.s];
+  return `<div class="pc" style="grid-template-columns:repeat(${w},${size});grid-template-rows:repeat(${h},${size});gap:${gap};--c:${COLS[p.c]}">${S[p.s].map(q=>`<i style="grid-area:${q[0]+1}/${q[1]+1}"></i>`).join('')}</div>`;
 }
 function drawBoard(){
   marked=[];bd.classList.remove('gone');
-  if(!Array.isArray(st.g)||st.g.length!==N*N)st.g=Array(N*N).fill(-1);   // a 1v1 board or an old save
-  const b=st.b,g=st.g;
-  cells.forEach((el,i)=>{
-    const v=b[i];
-    if(v<0){el.className='cell';return}
-    const id=g[i],has=(y,x)=>id>=0&&y>=0&&x>=0&&y<N&&x<N&&b[y*N+x]>=0&&g[y*N+x]===id;
-    el.className='cell f'+links(has,Math.floor(i/N),i%N);
-    el.style.setProperty('--c',COLS[v]);
-  });
+  cells.forEach((el,i)=>{const v=st.b[i];el.className=v>=0?'cell f':'cell';if(v>=0)el.style.setProperty('--c',COLS[v])});
 }
 function drawTray(){
   const f=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('.slot');
@@ -109,7 +84,7 @@ const sndLbl=sndBtn.querySelector('.lbl');
 function setSound(){sndLbl.textContent=mute?'Sound off':'Sound on';sndBtn.classList.toggle('off',mute);sndBtn.setAttribute('aria-pressed',String(!mute))}
 
 /* preview: touches only the cells it marked, not the whole board */
-function clearPv(){for(const el of marked){if(el.classList.contains('pv'))el.classList.remove(...SIDES);el.classList.remove('pv','hl','bad')}marked=[]}
+function clearPv(){for(const el of marked)el.classList.remove('pv','hl','bad');marked=[]}
 function mark(i,cls){cells[i].classList.add(cls);marked.push(cells[i])}
 function preview(p,r,c){
   clearPv();
@@ -120,8 +95,7 @@ function preview(p,r,c){
     return false;
   }
   const b=st.b.slice();
-  const has=shapeHas(s);
-  s.forEach(([y,x])=>{const i=(r+y)*N+c+x;b[i]=p.c;mark(i,'pv');const l=links(has,y,x).trim();if(l)cells[i].classList.add(...l.split(' '));cells[i].style.setProperty('--c',COLS[p.c])});
+  s.forEach(([y,x])=>{const i=(r+y)*N+c+x;b[i]=p.c;mark(i,'pv');cells[i].style.setProperty('--c',COLS[p.c])});
   lineCells(scan(b)).forEach(i=>mark(i,'hl'));
   return true;
 }
@@ -221,17 +195,14 @@ function place(i,r,c){
   const before=mode==='vs'?null:JSON.parse(JSON.stringify(st));
   const put=S[p.s].map(([y,x])=>(r+y)*N+c+x),n0=st.n;
   const{gain,lines,hit,old}=applyMove(st,i,r,c);
-  const id=Math.max(-1,...st.g)+1;
-  put.forEach(k=>st.g[k]=id);
-  for(let k=0;k<N*N;k++)if(st.b[k]<0)st.g[k]=-1;
   undo=before;
   if(mode==='solo')st.best=Math.max(st.best,st.sc);
   sel=-1;dealt=st.n>n0;
   const out=st.over;
   render();save();
   void bd.offsetWidth;   // so a cell that popped last move pops again
-  // the piece drops in as one
-  put.forEach(k=>{if(!hit.has(k))cells[k].classList.add('land')});
+  // the piece drops in, one square after another
+  put.forEach((k,j)=>{if(!hit.has(k)){cells[k].style.setProperty('--dl',j*22+'ms');cells[k].classList.add('land')}});
   thock();buzz(lines?[12,40,18]:8);
   if(lines){
     // the clear sweeps outward from where the piece landed
