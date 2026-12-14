@@ -48,11 +48,19 @@ h1{grid-area:t;justify-self:start;display:flex;align-items:center;gap:7px;margin
 /* placing: blocks drop in and squash */
 .cell.land{animation:land .32s cubic-bezier(.3,1.4,.5,1) var(--dl,0s) both}
 @keyframes land{0%{transform:scale(1.22) translateY(-8%)}45%{transform:scale(.9)}100%{transform:none}}
-/* clearing: a white flash, then the block bursts; --dl sweeps outward from the piece */
-.cell.pop::after{content:"";position:absolute;inset:0;z-index:1;animation:pop .42s cubic-bezier(.4,0,.7,.4) var(--dl,0s) both}
-.cell.pop::before{content:"";position:absolute;inset:-1px;z-index:2;border-radius:5px;background:#fff;animation:flash .3s ease-out var(--dl,0s) both}
-@keyframes pop{0%{transform:none}25%{transform:scale(1.18)}100%{transform:scale(.1) rotate(35deg);opacity:0}}
-@keyframes flash{0%{opacity:0}15%{opacity:.95}100%{opacity:0}}
+/* clearing: each block swells and lights up, then shrinks away; --dl sweeps outward from the piece.
+   Only transform and opacity move, so the browser can run it all off the main thread. */
+.cell.pop::after,.cell.pop::before{content:"";position:absolute;inset:0;will-change:transform,opacity}
+.cell.pop::after{z-index:1;animation:pop .52s var(--dl,0s) both}
+.cell.pop::before{z-index:2;border-radius:5px;background:#fff;animation:flash .52s var(--dl,0s) both}
+@keyframes pop{
+  0%{transform:scale(1);animation-timing-function:cubic-bezier(.3,.7,.4,1)}
+  30%{transform:scale(1.1);opacity:1;animation-timing-function:cubic-bezier(.6,0,.8,.45)}
+  100%{transform:scale(.12) rotate(10deg);opacity:0}}
+@keyframes flash{
+  0%{transform:scale(1);opacity:0;animation-timing-function:cubic-bezier(.3,.7,.4,1)}
+  30%{transform:scale(1.1);opacity:.6;animation-timing-function:cubic-bezier(.6,0,.8,.45)}
+  100%{transform:scale(.12) rotate(10deg);opacity:0}}
 /* game over: the blocks darken in a wave */
 .board.gone .cell.f::after{content:"";position:absolute;inset:0;border-radius:inherit;background:rgba(25,10,35,.62);animation:dim .3s ease-out var(--dl,0s) both}
 @keyframes dim{from{opacity:0}}

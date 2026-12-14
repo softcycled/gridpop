@@ -152,38 +152,45 @@ fx.setAttribute('aria-hidden','true');
 fx.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:15;pointer-events:none';
 document.body.appendChild(fx);
 const fc=fx.getContext('2d');
-let bits=[],fxRun=false;
-function burst(x,y,col,n,spd=1){
+// shard motion is measured in 60 Hz frames but steps by real time, so it looks the same on a
+// 120 Hz phone and a busy laptop; `wait` (ms) delays a shard without a timer per burst
+let bits=[],fxRun=false,fxLast=0;
+function burst(x,y,col,n,spd=1,wait=0){
   if(calm.matches)return;
   for(let k=0;k<n;k++){
-    const a=Math.random()*Math.PI*2,v=(2+Math.random()*5)*spd;
-    bits.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3*spd,r:Math.random()*6,vr:(Math.random()-.5)*.5,
-      s:4+Math.random()*7,t:0,life:38+Math.random()*26,c:k%4===3?'#fff':col});
+    const a=Math.random()*Math.PI*2,v=(2+Math.random()*4.5)*spd;
+    bits.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3*spd,r:Math.random()*6,vr:(Math.random()-.5)*.4,
+      s:4+Math.random()*6,t:-wait/16.67,life:40+Math.random()*24,c:k%4===3?'#fff':col});
   }
-  if(!fxRun){fxRun=true;requestAnimationFrame(step)}
+  if(!fxRun){fxRun=true;fxLast=performance.now();requestAnimationFrame(step)}
 }
-function step(){
+function step(now){
+  const dt=Math.min(3,Math.max(0,(now-fxLast)/16.67));fxLast=now;
   const dpr=Math.min(2,devicePixelRatio||1),w=innerWidth,h=innerHeight;
   if(fx.width!==Math.round(w*dpr)||fx.height!==Math.round(h*dpr)){fx.width=Math.round(w*dpr);fx.height=Math.round(h*dpr)}
   fc.setTransform(dpr,0,0,dpr,0,0);fc.clearRect(0,0,w,h);
-  bits=bits.filter(p=>++p.t<p.life&&p.y<h+40);
+  bits=bits.filter(p=>(p.t+=dt)<p.life&&p.y<h+40);
+  const drag=Math.pow(.985,dt);
   for(const p of bits){
-    p.vy+=.32;p.vx*=.985;p.x+=p.vx;p.y+=p.vy;p.r+=p.vr;
-    const k=1-p.t/p.life,s=p.s*(.4+.6*k);
-    fc.globalAlpha=Math.min(1,k*1.6);fc.fillStyle=p.c;
-    fc.save();fc.translate(p.x,p.y);fc.rotate(p.r);fc.fillRect(-s/2,-s/2,s,s);fc.restore();
+    if(p.t<0)continue;
+    p.vy+=.3*dt;p.vx*=drag;p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=p.vr*dt;
+    const k=1-p.t/p.life,s=p.s*(.35+.65*k),c=Math.cos(p.r),sn=Math.sin(p.r);
+    fc.globalAlpha=Math.min(1,k*1.8,p.t/3);fc.fillStyle=p.c;
+    fc.setTransform(dpr*c,dpr*sn,-dpr*sn,dpr*c,dpr*p.x,dpr*p.y);fc.fillRect(-s/2,-s/2,s,s);
   }
   fc.globalAlpha=1;
-  if(bits.length)requestAnimationFrame(step);else{fxRun=false;fc.clearRect(0,0,w,h)}
+  if(bits.length)requestAnimationFrame(step);else{fxRun=false;fc.setTransform(1,0,0,1,0,0);fc.clearRect(0,0,fx.width,fx.height)}
 }
+// a damped wobble: it eases out to rest instead of snapping between a few fixed offsets
 function shake(amp){
   if(calm.matches||!frame.animate)return;
-  const a=amp,f=[0,-a,a*.8,-a*.6,a*.4,-a*.2,0];
-  frame.animate(f.map((v,i)=>({transform:`translate(${v}px,${i%2?a*.3:-a*.2}px) rotate(${v*.08}deg)`})),{duration:380,easing:'ease-out'});
+  const f=[];
+  for(let i=0;i<=16;i++){const t=i/16,d=amp*(1-t)*(1-t);
+    f.push({transform:`translate(${(Math.sin(t*Math.PI*5)*d).toFixed(2)}px,${(Math.sin(t*Math.PI*4)*d*.4).toFixed(2)}px)`})}
+  frame.animate(f,{duration:480,easing:'linear'});
 }
 function thud(){if(!calm.matches&&frame.animate)frame.animate([{transform:'translateY(0)'},{transform:'translateY(2px)'},{transform:'translateY(0)'}],{duration:160,easing:'ease-out'})}
 function bump(el,s=1.18){if(!calm.matches&&el.animate)el.animate([{transform:'scale(1)'},{transform:`scale(${s})`},{transform:'scale(1)'}],{duration:320,easing:'cubic-bezier(.3,1.6,.5,1)'})}
-const center=el=>{const q=el.getBoundingClientRect();return[q.left+q.width/2,q.top+q.height/2]};
 function confetti(){
   const r=frame.getBoundingClientRect();
   for(let k=0;k<6;k++)setTimeout(()=>burst(r.left+r.width*(.15+.7*Math.random()),r.top+r.height*.25,COLS[(Math.random()*COLS.length)|0],14,1.3),k*110);
@@ -201,26 +208,29 @@ function place(i,r,c){
   const out=st.over;
   render();save();
   void bd.offsetWidth;   // so a cell that popped last move pops again
+  // measure everything before changing any class, so the browser lays the page out once
+  const fr=frame.getBoundingClientRect(),br=bd.getBoundingClientRect(),c0=cells[0].getBoundingClientRect();
+  const pitch=(cells[N-1].getBoundingClientRect().left-c0.left)/(N-1);
+  const mid=k=>[c0.left+c0.width/2+(k%N)*pitch,c0.top+c0.height/2+Math.floor(k/N)*pitch];
   // the piece drops in, one square after another
   put.forEach((k,j)=>{if(!hit.has(k)){cells[k].style.setProperty('--dl',j*22+'ms');cells[k].classList.add('land')}});
   thock();buzz(lines?[12,40,18]:8);
   if(lines){
     // the clear sweeps outward from where the piece landed
     const pr=put.reduce((a,k)=>a+Math.floor(k/N),0)/put.length,pc=put.reduce((a,k)=>a+k%N,0)/put.length;
-    hit.forEach(k=>{
-      const d=Math.hypot(Math.floor(k/N)-pr,k%N-pc),ms=Math.round(d*34);
-      cells[k].style.setProperty('--c',COLS[old[k]]);cells[k].style.setProperty('--dl',ms+'ms');cells[k].classList.add('pop');
-      const[x,y]=center(cells[k]);setTimeout(()=>burst(x,y,COLS[old[k]],lines>1?6:4,lines>2?1.3:1),ms+90);
-    });
-    const fr=frame.getBoundingClientRect(),br=bd.getBoundingClientRect();
     let sx=0,sy=0;
-    hit.forEach(k=>{const q=cells[k].getBoundingClientRect();sx+=q.left+q.width/2;sy+=q.top+q.height/2});
+    hit.forEach(k=>{
+      const d=Math.hypot(Math.floor(k/N)-pr,k%N-pc),ms=Math.round(d*30);
+      cells[k].style.setProperty('--c',COLS[old[k]]);cells[k].style.setProperty('--dl',ms+'ms');cells[k].classList.add('pop');
+      const[x,y]=mid(k);sx+=x;sy+=y;
+      burst(x,y,COLS[old[k]],lines>1?5:4,lines>2?1.25:1,ms+150);   // shards leave as the block shrinks
+    });
     const x=Math.min(Math.max(sx/hit.size-fr.left,br.left-fr.left+80),br.right-fr.left-80);
     const y=Math.min(Math.max(sy/hit.size-fr.top,br.top-fr.top+50),br.bottom-fr.top-40);
     const word=lines>=4?'Spectacular!':['','','Nice!','Superb!'][lines];
     toast('+'+gain,st.combo>1?'Combo ×'+st.combo:word,x,y,lines>1||st.combo>1);
     setTimeout(()=>chime(lines),60);
-    shake(Math.min(2+lines*2.2+st.combo,11));
+    shake(Math.min(1.5+lines*1.6+st.combo*.8,8));
     bump(scoreEl.parentNode,1.12+Math.min(lines,4)*.04);
   }else thud();
   if(mode==='vs'&&hooks.onMove)hooks.onMove({i,r,c});
