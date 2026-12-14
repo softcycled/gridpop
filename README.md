@@ -11,6 +11,7 @@ A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill
 - `engine.js`: the rules and the piece generator, shared by the game, the 1v1 replay check and the simulation
 - `game.js`: the game screen (drag and drop, keyboard, sound, saving)
 - `versus.js`: online 1v1 over PeerJS (WebRTC); no server of its own. Players send moves, each side replays the other's moves to score them, and the block seed is made from both players' secrets
+- `og.png`: the link-preview image shown when the game or an invite link is shared; its source is `tools/og/og.html`
 - `tools/simulate.js`: piece-generator balance simulation (`node tools/simulate.js 2000`); not deployed
 - `tools/simulate-opening.js`: game length and scores over time, solo and 1v1, per skill level, and the gentler opening (`node tools/simulate-opening.js 1000`); not deployed
 - `tools/simulate-skill.js`: does the better player win? Bots of six skill levels play 1v1 rounds under the real rules (`node tools/simulate-skill.js 3000`); not deployed
