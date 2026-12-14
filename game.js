@@ -189,14 +189,15 @@ function shake(amp){
     f.push({transform:`translate(${(Math.sin(t*Math.PI*5)*d).toFixed(2)}px,${(Math.sin(t*Math.PI*4)*d*.4).toFixed(2)}px)`})}
   frame.animate(f,{duration:480,easing:'linear'});
 }
-function thud(){if(!calm.matches&&frame.animate)frame.animate([{transform:'translateY(0)'},{transform:'translateY(2px)'},{transform:'translateY(0)'}],{duration:160,easing:'ease-out'})}
+// the board gives a little as a block lands; `wait` lines it up with the moment a tapped piece hits
+function thud(wait=0){if(!calm.matches&&frame.animate)frame.animate([{transform:'translateY(0)',easing:'cubic-bezier(.3,.6,.4,1)'},{transform:'translateY(2px)',offset:.3,easing:'cubic-bezier(.4,0,.4,1)'},{transform:'translateY(0)'}],{duration:220,delay:wait})}
 function bump(el,s=1.18){if(!calm.matches&&el.animate)el.animate([{transform:'scale(1)'},{transform:`scale(${s})`},{transform:'scale(1)'}],{duration:320,easing:'cubic-bezier(.3,1.6,.5,1)'})}
 function confetti(){
   const r=frame.getBoundingClientRect();
   for(let k=0;k<6;k++)setTimeout(()=>burst(r.left+r.width*(.15+.7*Math.random()),r.top+r.height*.25,COLS[(Math.random()*COLS.length)|0],14,1.3),k*110);
 }
 
-function place(i,r,c){
+function place(i,r,c,how){
   if(locked||st.over)return false;
   const p=st.t[i];if(!p||!fits(st.b,S[p.s],r,c))return false;
   const before=mode==='vs'?null:JSON.parse(JSON.stringify(st));
@@ -213,15 +214,16 @@ function place(i,r,c){
   const pitch=(cells[N-1].getBoundingClientRect().left-c0.left)/(N-1);
   const mid=k=>[c0.left+c0.width/2+(k%N)*pitch,c0.top+c0.height/2+Math.floor(k/N)*pitch];
   // the piece drops in, one square after another
-  put.forEach((k,j)=>{if(!hit.has(k)){cells[k].style.setProperty('--dl',j*22+'ms');cells[k].classList.add('land')}});
+  put.forEach((k,j)=>{if(!hit.has(k)){cells[k].style.setProperty('--dl',j*18+'ms');cells[k].classList.add('land');if(how==='drag')cells[k].classList.add('set')}});
   thock();buzz(lines?[12,40,18]:8);
+  let clearEnd=0;   // ms until the last cleared block is gone
   if(lines){
     // the clear sweeps outward from where the piece landed
     const pr=put.reduce((a,k)=>a+Math.floor(k/N),0)/put.length,pc=put.reduce((a,k)=>a+k%N,0)/put.length;
     let sx=0,sy=0;
     hit.forEach(k=>{
       const d=Math.hypot(Math.floor(k/N)-pr,k%N-pc),ms=Math.round(d*30);
-      cells[k].style.setProperty('--c',COLS[old[k]]);cells[k].style.setProperty('--dl',ms+'ms');cells[k].classList.add('pop');
+      cells[k].style.setProperty('--c',COLS[old[k]]);cells[k].style.setProperty('--dl',ms+'ms');cells[k].classList.add('pop');clearEnd=Math.max(clearEnd,ms+520);
       const[x,y]=mid(k);sx+=x;sy+=y;
       burst(x,y,COLS[old[k]],lines>1?5:4,lines>2?1.25:1,ms+150);   // shards leave as the block shrinks
     });
@@ -232,9 +234,14 @@ function place(i,r,c){
     setTimeout(()=>chime(lines),60);
     shake(Math.min(1.5+lines*1.6+st.combo*.8,8));
     bump(scoreEl.parentNode,1.12+Math.min(lines,4)*.04);
-  }else thud();
+  }else thud(how==='drag'?0:110);
   if(mode==='vs'&&hooks.onMove)hooks.onMove({i,r,c});
-  if(out){if(mode==='vs'){if(hooks.onOut)hooks.onOut()}else showOver()}
+  if(out){
+    if(mode==='vs'){if(hooks.onOut)hooks.onOut()}
+    // let a last clear finish before the board goes dark; undo or a new game in the meantime cancels it
+    else if(lines&&!calm.matches){const s=st;setTimeout(()=>{if(st===s&&st.over&&over.hidden)showOver()},clearEnd)}
+    else showOver();
+  }
   return true;
 }
 function showOver(){
@@ -243,7 +250,8 @@ function showOver(){
   $('overBest').textContent=nb?'New best score!':'Best: '+st.best;
   $('overUndo').hidden=!undo;
   // the board goes dark in a wave from the top, then the panel comes up
-  cells.forEach((el,k)=>el.style.setProperty('--dl',(Math.floor(k/N)*45+(k%N)*12)+'ms'));
+  // its own delay variable: the last move's landing and clearing are still running on --dl
+  cells.forEach((el,k)=>el.style.setProperty('--wd',(Math.floor(k/N)*45+(k%N)*12)+'ms'));
   bd.classList.add('gone');
   over.hidden=false;
   $('again').focus();
@@ -252,12 +260,14 @@ function showOver(){
 function newGame(){cancelDrag();fresh();undo=null;sel=-1;over.hidden=true;dealt=true;render();save()}
 function doUndo(){
   if(!undo||mode==='vs')return;
-  cancelDrag();st=undo;undo=null;st.over=false;over.hidden=true;sel=-1;render();save();
+  landGlide();cancelDrag();st=undo;undo=null;   // a piece still gliding in lands first, so undo takes back that move
+st.over=false;over.hidden=true;sel=-1;render();save();
 }
 
 /* drag and drop */
 function metrics(){const a=cells[0].getBoundingClientRect(),b=cells[1].getBoundingClientRect();return{x:a.left,y:a.top,cs:a.width,pitch:b.left-a.left}}
 function cancelDrag(){
+  if(glide){const g=glide;glide=null;g.el.remove();g.slot.classList.remove('lift');clearPv()}   // the move did not happen
   if(!drag)return;
   if(drag.el)drag.el.remove();
   drag.slot.classList.remove('lift');
@@ -265,6 +275,7 @@ function cancelDrag(){
 }
 tray.addEventListener('pointerdown',e=>{
   if(drag||e.button>0)return;
+  landGlide();
   const b=e.target.closest('.slot');if(!b||b.disabled||st.over||locked)return;
   e.preventDefault();kbd=false;
   try{b.setPointerCapture(e.pointerId)}catch(_){}  // keep getting events if the pointer leaves the window
@@ -322,8 +333,25 @@ function endDrag(e,cancel){
   const d=drag;
   if(!d.moved){drag=null;if(!cancel)select(d.i);return}
   drag=null;clearPv();
-  if(!cancel&&d.ok){d.el.remove();d.slot.classList.remove('lift');place(d.i,d.r,d.c)}
+  if(!cancel&&d.ok)glideIn(d);
   else flyBack(d);
+}
+/* a good drop: the piece glides the last bit into its cells, straightening up, while the
+   preview stays lit under it; the move is made when it lands. Any new input lands it at once. */
+let glide=null;
+function glideIn(d){
+  const x=d.m.x+d.c*d.m.pitch,y=d.m.y+d.r*d.m.pitch;
+  pvKey='';preview(st.t[d.i],d.r,d.c);
+  if(calm.matches||!d.el.animate){glide=d;landGlide();return}
+  glide=d;d.el.classList.add('down');
+  const a=d.el.animate([{transform:d.el.style.transform},{transform:`translate3d(${x}px,${y}px,0) rotate(0deg)`}],
+    {duration:Math.min(150,70+Math.hypot(x-d.left,y-d.top)*1.5),easing:'cubic-bezier(.3,.7,.4,1)',fill:'forwards'});
+  a.onfinish=()=>{if(glide===d)landGlide()};
+}
+function landGlide(){
+  const d=glide;if(!d)return;glide=null;
+  clearPv();d.el.remove();d.slot.classList.remove('lift');
+  if(!place(d.i,d.r,d.c,'drag'))render();
 }
 window.addEventListener('pointerup',e=>endDrag(e,false));
 window.addEventListener('pointercancel',e=>endDrag(e,true));
@@ -355,6 +383,7 @@ bd.addEventListener('click',e=>{
 });
 bd.addEventListener('pointerleave',()=>{if(!drag&&!kbd){clearPv();pvKey=''}});
 document.addEventListener('keydown',e=>{
+  landGlide();
   if(st.over||locked||(e.target.closest&&e.target.closest('input,.dlg'))||document.querySelector('.dlg:not([hidden])'))return;
   if(e.key.length===1&&e.key>='1'&&e.key<='3'){kbd=true;select(+e.key-1);return}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();doUndo();return}
@@ -388,7 +417,8 @@ function start(data){
 window.Gridpop={
   hooks,COLS,
   // the countdown numbers punch in (the text grows, not the dark scrim behind it)
-  pulse(el){if(calm.matches||!el.animate)return;const f=parseFloat(getComputedStyle(el).fontSize);el.animate([{fontSize:f*1.7+"px",color:"#ffc531"},{fontSize:f*.92+"px",offset:.6},{fontSize:f+"px"}],{duration:420,easing:"ease-out"})},
+  pulse(el){if(calm.matches||!el.animate)return;const f=parseFloat(getComputedStyle(el).fontSize),g=el.classList.contains('word')?1.15:1.7;   // a word is nearly board-wide already
+    el.animate([{fontSize:f*g+"px",color:"#ffc531"},{fontSize:f*.92+"px",offset:.6},{fontSize:f+"px"}],{duration:420,easing:"ease-out"})},
   engine:{newVs,apply:applyMove},
   score:()=>st.sc,
   sets:()=>st.n,       // how many sets of blocks this player has been dealt
@@ -405,7 +435,8 @@ window.Gridpop={
     render();
   },
   unlock(){locked=false},
-  lock(){locked=true;cancelDrag();if(sel>=0)select(sel);clearPv()},
+  lock(){landGlide();locked=true;cancelDrag();   // a drop made before time ran out still counts
+if(sel>=0)select(sel);clearPv()},
   endVs(){
     if(mode!=='vs')return;
     cancelDrag();
