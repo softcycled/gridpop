@@ -90,7 +90,10 @@ async function arm(w){
   log(blockedCdn===1&&!!ad.querySelector('script[src*="cdn.jsdelivr.net"][integrity]'),'vs: PeerJS fell back to the second CDN when the first failed');
   $b('vsBtn').click();                     // the guest opens 1v1 as a player would, which starts its download
   if(!await arm(a)||!await arm(b)){log(false,'vs: PeerJS loaded in both game windows');await report();return}
-  $b('joinCode').value=$a('roomCode').textContent.toLowerCase();
+  // the guest pastes the whole invite link (with a full stop from the chat) into the code box
+  $b('joinCode').value='https://gridpop.example/#'+$a('roomCode').textContent.toLowerCase()+'.';
+  $b('joinCode').dispatchEvent(new b.Event('input',{bubbles:true}));
+  log($b('joinCode').value===$a('roomCode').textContent,'vs: a whole invite link pasted into the code box becomes the code ("'+$b('joinCode').value+'")');
   b.__dropOpens=1;let sawRetry='';
   const t0=Date.now();
   $b('joinForm').requestSubmit();

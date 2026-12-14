@@ -64,6 +64,13 @@ const minis=[...mini.children];
 function drawMini(b){minis.forEach((el,i)=>{const v=b?b[i]:-1;el.style.background=v>=0?G.COLS[v]:''})}
 const say=t=>{$('vsStatus').textContent=t};
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+// a room code from what a player typed or pasted: a bare code, or a whole invite link (…/#K7Q2M), with any
+// punctuation a chat app added; only the part after the # of a link counts
+function codeOf(raw){
+  let h=String(raw);const k=h.lastIndexOf('#');if(k>=0)h=h.slice(k+1);
+  try{h=decodeURIComponent(h)}catch(e){}       // a mangled link must not stop the game loading
+  return h.toUpperCase().replace(/[^A-Z0-9]/g,'');
+}
 const newCode=()=>Array.from({length:5},()=>ABC[Math.floor(Math.random()*ABC.length)]).join('');
 const send=m=>{try{if(conn&&conn.open)conn.send(m)}catch(e){}};
 const num=v=>Math.min(1e9,Math.max(0,Math.floor(Number(v))||0));
@@ -96,7 +103,7 @@ async function ready(){
 }
 function errText(err){
   if(err.type==='peer-unavailable')return 'No room with that code. Check it with your friend; a room closes when its creator leaves.';
-  if(['network','server-error','socket-error','socket-closed'].includes(err.type))return 'Could not reach the matchmaking server. Try again in a moment. (Online play does not work inside the Claude preview.)';
+  if(['network','server-error','socket-error','socket-closed'].includes(err.type))return 'Could not reach the matchmaking server. Try again in a moment.';
   if(err.type==='browser-incompatible')return 'This browser cannot do online play. Try Chrome, Edge, Firefox or Safari.';
   return 'Connection problem ('+err.type+'). Try again.';
 }
@@ -164,7 +171,7 @@ async function create(tries=0){
 /* the free PeerJS server sometimes drops a browser; these errors are worth a retry */
 const serverTrouble=err=>['network','server-error','socket-error','socket-closed'].includes(err.type);
 async function join(raw){
-  const code=String(raw).toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const code=codeOf(raw);
   if(code.length!==5){say('Room codes are 5 letters and numbers.');return}
   const my=++op;
   say('Joining room '+code+'…');
@@ -482,6 +489,8 @@ G.hooks.onOut=()=>finishMe('Out of moves.');
 $('vsBtn').addEventListener('click',()=>{openDlg();loadPeer().catch(()=>{})});  // start fetching the library while they choose
 $('vsClose').addEventListener('click',cancelDlg);
 $('create').addEventListener('click',()=>create());
+// a whole invite link pasted into the code box becomes its code (the box has no length limit: one would cut a link to "https")
+$('joinCode').addEventListener('input',e=>{const v=e.target.value;if(v.includes('#'))e.target.value=codeOf(v)});
 $('joinForm').addEventListener('submit',e=>{e.preventDefault();join($('joinCode').value)});
 $('copyLink').addEventListener('click',()=>{
   const link=location.href.split('#')[0]+'#'+$('roomCode').textContent;
@@ -504,9 +513,7 @@ document.addEventListener('visibilitychange',()=>{
 /* opened from an invite link like …/#K7Q2M, also when pasted into a tab that already has the game
    (only the hash changes, so the page does not reload); punctuation picked up from a chat is ignored */
 function fromLink(){
-  let h=location.hash.slice(1);
-  try{h=decodeURIComponent(h)}catch(e){}       // a mangled link must not stop the game loading
-  h=h.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const h=location.hash?codeOf(location.hash):'';
   if(h.length!==5)return;
   try{history.replaceState(null,'',location.href.split('#')[0])}catch(e){}
   if(phase!=='idle')return;              // mid-match: do not drop the friend being played

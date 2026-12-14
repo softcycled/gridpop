@@ -112,7 +112,7 @@ function ac(){
   if(mute)return null;
   try{
     actx=actx||new (window.AudioContext||window.webkitAudioContext)();
-    if(actx.state==='suspended')actx.resume();
+    if(actx.state!=='running')actx.resume().catch(()=>{});   // iOS can also leave it 'interrupted' after a call
     return actx;
   }catch(e){return null}
 }
@@ -134,6 +134,10 @@ function thock(){
   tone(a,'triangle',1400,t,.03,.03);
 }
 function lift(){const a=ac();if(a)tone(a,'sine',540,a.currentTime,.05,.07)}
+// phones only let sound start inside a tap or key press, but a drag makes its sounds mid-move and after the
+// glide: wake the audio on every release and key press, so drag-only players hear the game too
+const wake=()=>{if(!mute)ac()};
+window.addEventListener('pointerup',wake,true);window.addEventListener('keydown',wake,true);
 const buzz=p=>{if(!mute&&navigator.vibrate)try{navigator.vibrate(p)}catch(e){}};
 
 function toast(text,sub,x,y,big){
