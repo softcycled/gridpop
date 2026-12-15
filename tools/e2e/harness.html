@@ -62,14 +62,28 @@ async function arm(w){
   const $a=id=>ad.getElementById(id);
 
   /* ---------- solo ---------- */
-  log(ad.querySelectorAll('.cell.f').length===20,'solo: demo board shows 20 blocks');
-  key(a,'1');for(let i=0;i<7;i++)key(a,'ArrowDown');for(let i=0;i<6;i++)key(a,'ArrowRight');
-  log(ad.querySelectorAll('.cell.hl').length===8,'solo: preview highlights the row it would clear');
+  log(ad.querySelectorAll('.cell.f').length===0&&sc(ad)===0,'solo: first game starts on an empty board');
+  key(a,'1');for(let i=0;i<7;i++){key(a,'ArrowUp');key(a,'ArrowLeft')}
+  const pv=ad.querySelectorAll('.cell.pv').length;
+  log(pv>0&&ad.querySelectorAll('.cell.hl').length===0,'solo: preview shows the block ('+pv+(pv>1?' cells':' cell')+') and no line to clear');
   key(a,'Enter');
-  log(sc(ad)===12,'solo: domino completes the bottom row, score 2 + 10 = '+sc(ad));
+  const soloSc=sc(ad),soloF=ad.querySelectorAll('.cell.f').length;
+  log(soloSc===pv&&soloF===pv,'solo: block placed in the corner, one point a cell, score '+soloSc);
   log(!$a('undo')&&!$a('overUndo'),'solo: no undo button');
   a.document.dispatchEvent(new a.KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));
-  log(sc(ad)===12,'solo: Ctrl+Z takes nothing back');
+  log(sc(ad)===soloSc,'solo: Ctrl+Z takes nothing back');
+  // a saved game with the bottom row one cell short and a single-cell block first in the tray
+  const near=Array(64).fill(-1);for(let c=0;c<7;c++)near[56+c]=c%3;
+  a.localStorage.setItem('gridpop.v1',JSON.stringify({st:{b:near,t:[{s:0,c:1},{s:1,c:2},{s:3,c:3}],sc:0,best:0},mute:true}));
+  B.src='/index.html?r=0';
+  await wait(300);await until(()=>booted(B)&&B.contentWindow.location.search==='?r=0',8000);
+  {const w=B.contentWindow,d=B.contentDocument;w.addEventListener('error',e=>errs.push('B: '+e.message));
+    log(d.querySelectorAll('.cell.f').length===7,'solo: saved game restored with 7 blocks in the bottom row');
+    key(w,'1');for(let i=0;i<7;i++){key(w,'ArrowDown');key(w,'ArrowRight')}
+    log(d.querySelectorAll('.cell.hl').length===8,'solo: preview highlights the row it would clear');
+    key(w,'Enter');
+    log(sc(d)===11,'solo: the block completes the bottom row, score 1 + 10 = '+sc(d));
+    log(await until(()=>d.querySelectorAll('.cell.f').length===0,3000),'solo: the cleared row empties the board');}
   a.localStorage.setItem('gridpop.v1','{"st":{"b":[1,2],"t":"x"}}');
   B.src='/index.html?r=1';
   await wait(300);await until(()=>booted(B)&&B.contentWindow.location.search==='?r=1',8000);
@@ -259,7 +273,7 @@ async function arm(w){
   log(ok&&($b('hint').dataset.why||'').includes('changed its seed')&&$b('hint').textContent.includes('stopped responding'),'integrity: guest cancels when the host changes its seed, with a plain message ("'+$b('hint').textContent+'")');
   log($a('hint').textContent.includes('left'),'vs: host is told the match ended ("'+$a('hint').textContent+'")');
   log(!ad.body.classList.contains('vs')&&!bd.body.classList.contains('vs'),'vs: both back to solo');
-  log(sc(ad)===12&&ad.querySelectorAll('.cell.f').length===14,'vs: host solo game restored as it was');
+  log(sc(ad)===soloSc&&ad.querySelectorAll('.cell.f').length===soloF,'vs: host solo game restored as it was');
 
   /* ---------- invite link while the host is away ----------
      The host leaves the game to send the link; the browser pauses the page, it drops off the matchmaking

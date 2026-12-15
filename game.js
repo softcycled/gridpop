@@ -14,18 +14,11 @@ let mode='solo',locked=false,soloSt=null;
 for(let i=0;i<N*N;i++){const d=document.createElement('div');d.className='cell';d.dataset.i=i;bd.appendChild(d)}
 const cells=[...bd.children];
 
-function fresh(){
-  const best=st?Math.max(st.best,st.sc):0;
-  st={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false,n:0,deck:[]};
-  deal(st);
+function blank(best){
+  const s={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false,n:0,deck:[]};
+  deal(s);return s;
 }
-function demo(best){
-  const b=Array(N*N).fill(-1);
-  const put=(r,c,k)=>b[r*N+c]=k;
-  [0,1,2,3,4,5].forEach(c=>put(7,c,[2,4,2,0,5,3][c]));
-  [[6,0,4],[6,1,2],[6,2,5],[6,5,1],[6,7,3],[5,0,2],[5,1,6],[5,6,3],[5,7,3],[4,0,5],[4,7,0],[3,7,0],[2,3,1],[2,4,1]].forEach(a=>put(...a));
-  return{b,t:[{s:1,c:1},{s:9,c:6},{s:25,c:4}],sc:0,best,best0:best,combo:0,miss:0,over:false,n:1,deck:[]};
-}
+function fresh(){st=blank(st?Math.max(st.best,st.sc):0)}
 
 /* saved games come from storage or a hot reload: check them before trusting them */
 const okCell=v=>Number.isInteger(v)&&v>=-1&&v<COLS.length;
@@ -398,7 +391,7 @@ sndBtn.addEventListener('click',()=>{mute=!mute;setSound();save()});
 
 function start(data){
   const saved=load();
-  st=(data&&valid(data.st)?norm(data.st):null)||saved||demo(0);
+  st=(data&&valid(data.st)?norm(data.st):null)||saved||blank(0);
   if(st.t.every(p=>!p))deal(st);
   setSound();render();
   if(st.over)showOver();
@@ -433,7 +426,7 @@ if(sel>=0)select(sel);clearPv()},
     cancelDrag();
     mode='solo';locked=false;sel=-1;over.hidden=true;
     document.body.classList.remove('vs');
-    st=soloSt||load()||demo(0);soloSt=null;
+    st=soloSt||load()||blank(0);soloSt=null;
     render();if(st.over)showOver();
   }
 };
