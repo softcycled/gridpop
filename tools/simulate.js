@@ -13,65 +13,14 @@
 //   wins     greedy vs casual on the same blocks, share of games greedy wins (want high: the better player wins)
 const E=require('../engine.js');
 const{N,S,fits,applyMove,newVs,FAM,FAMS,GEN}=E;
+const{ranked}=require('./bot.js');
 const SETS=30,GAMES=Number(process.argv[2])||400;
 const FROM=Number((process.argv.find(a=>a.startsWith('--from='))||'--from=1').slice(7));   // first seed number, to check results on fresh games
 const famOf=[];for(const f of FAMS)for(const id of FAM[f])famOf[id]=f;
 
-/* score a candidate placement by the board it leaves */
-const tmp=new Int8Array(N*N);
-function judge(b,sh,r,c,combo){
-  for(let i=0;i<N*N;i++)tmp[i]=b[i]>=0?1:0;
-  for(const[y,x]of sh)tmp[(r+y)*N+c+x]=1;
-  const fullR=[],fullC=[];
-  for(let k=0;k<N;k++){let fr=1,fc=1;for(let j=0;j<N;j++){if(!tmp[k*N+j])fr=0;if(!tmp[j*N+k])fc=0}if(fr)fullR.push(k);if(fc)fullC.push(k)}
-  for(const k of fullR)for(let j=0;j<N;j++)tmp[k*N+j]=0;
-  for(const k of fullC)for(let j=0;j<N;j++)tmp[j*N+k]=0;
-  const lines=fullR.length+fullC.length;
-  let holes=0,trans=0;
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-    const v=tmp[y*N+x],L=x?tmp[y*N+x-1]:1,U=y?tmp[(y-1)*N+x]:1,R=x<N-1?tmp[y*N+x+1]:1,Dn=y<N-1?tmp[(y+1)*N+x]:1;
-    if(!v&&L&&U&&R&&Dn)holes++;
-    if(v!==L)trans++;if(v!==U)trans++;
-    if(x===N-1&&v!==1)trans++;if(y===N-1&&v!==1)trans++;
-  }
-  return sh.length+10*lines*lines*(combo+1)-6*holes-0.6*trans;
-}
-/* every legal placement of the blocks still in hand, with its one-step value */
-function options(b,t,combo){
-  const out=[];
-  for(let i=0;i<3;i++){const p=t[i];if(!p)continue;const sh=S[p.s];
-    for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(fits(b,sh,r,c))out.push({i,r,c,v:judge(b,sh,r,c,combo)})}
-  return out;
-}
-/* board after a placement, lines cleared (the judge's scratch board holds it) */
-function after(b,sh,r,c,combo){judge(b,sh,r,c,combo);return Array.from(tmp,(v,k)=>v?0:-1)}
-/* greedy with a short look-ahead, like a player who thinks about the rest of the set:
-   shortlist the 10 best placements, then add the best follow-up move for each, and
-   heavily penalise leaving no room for a block still in hand */
-function greedy(s){
-  const first=options(s.b,s.t,s.combo).sort((a,b)=>b.v-a.v).slice(0,10);
-  let best=-Infinity,mv=null;
-  for(const o of first){
-    const b2=after(s.b,S[s.t[o.i].s],o.r,o.c,s.combo),t2=s.t.map((p,k)=>k===o.i?null:p);
-    let v=o.v;
-    if(t2.some(p=>p)){
-      const next=options(b2,t2,s.combo);
-      if(!next.length)v-=1000;
-      else{
-        let nb=-Infinity;for(const n of next)if(n.v>nb)nb=n.v;
-        v+=nb;
-        for(const p of t2)if(p&&!E.anyFit(b2,S[p.s]))v-=300;
-      }
-    }
-    if(v>best){best=v;mv=[o.i,o.r,o.c]}
-  }
-  return mv;
-}
-function casual(s){
-  let best=-Infinity,mv=null;
-  for(const o of options(s.b,s.t,s.combo))if(o.v>best){best=o.v;mv=[o.i,o.r,o.c]}
-  return mv;
-}
+/* the shared bot (tools/bot.js) without its mistakes: greedy thinks one block ahead, casual does not */
+const best=(s,look)=>{const o=ranked(s,look)[0];return[o.i,o.r,o.c]};
+const greedy=s=>best(s,1),casual=s=>best(s,0);
 function randomBot(s,rng){
   const all=[];
   for(let i=0;i<3;i++){const p=s.t[i];if(!p)continue;const sh=S[p.s];

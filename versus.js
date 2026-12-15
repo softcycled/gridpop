@@ -53,7 +53,7 @@ const bar=$('vsBar'),clockEl=$('clock'),themEl=$('themSc'),countEl=$('count'),re
 /* phase: idle → ready (versions agreed) → seed (commit-reveal) → count → play → results → seed … */
 let seg=0;                           // 0 in regulation, then 1, 2 for each overtime
 let peer=null,conn=null,host=false,phase='idle',round=0,gen=0,op=0,clock=0,grace=0,helloT=0,goAt=0,ends=0,lib=null;
-let secret='',commitH='',sent=0,opp=null,oppK=0,pending=[],seedT=0,tallyT=0;
+let secret='',commitH='',sent=0,opp=null,oppK=0,seedT=0,tallyT=0;
 // friend's board per move; our score, send time and game per move; notes from the periods before an overtime
 let oppSnaps=[],myHist=[0],myT=[],mySnaps=[],told=false,waited=false,kept=[];
 let me={done:false},them={done:false,bad:0,late:0,claim:null,tally:null},wins={me:0,them:0};
@@ -105,7 +105,8 @@ function errText(err){
   if(err.type==='peer-unavailable')return 'No room with that code. Check it with your friend; a room closes when its creator leaves.';
   if(['network','server-error','socket-error','socket-closed'].includes(err.type))return 'Could not reach the matchmaking server. Try again in a moment.';
   if(err.type==='browser-incompatible')return 'This browser cannot do online play. Try Chrome, Edge, Firefox or Safari.';
-  return 'Connection problem ('+err.type+'). Try again.';
+  console.info('Gridpop 1v1: connection error',err.type);   // the PeerJS name for it is for us, not the player
+  return 'Something went wrong with the connection. Try again.';
 }
 function teardown(){
   const c=conn,p=peer;conn=null;peer=null;   // cleared first, so their close events are ignored as stale
@@ -235,8 +236,14 @@ function wire(c){
     helloT=setTimeout(()=>{if(c===conn&&phase==='idle')say('Could not start the match. Ask your friend to refresh the page, then try again.')},HELLO_TIMEOUT);
   });
   c.on('data',m=>{if(c===conn)Promise.resolve(onData(m)).catch(()=>{})});
-  c.on('close',()=>{if(c===conn)left(false)});
-  c.on('error',()=>{if(c===conn)left(false)});
+  // A room that is still waiting outlives a friend's failed attempt (their network blocked the direct link, or
+  // they gave up): closing it would kill the code they are about to retry from another network.
+  const gone=()=>{
+    if(c!==conn)return;
+    if(host&&phase==='idle'&&peer&&!peer.destroyed){conn=null;clearTimeout(helloT);say('Waiting for your friend to join…');return}
+    left(false);
+  };
+  c.on('close',gone);c.on('error',gone);
 }
 
 /* messages from the friend: untrusted, every field is checked */
@@ -253,7 +260,7 @@ async function onData(m){
       return;
     case 'commit':     // guest: the host has locked in its secret; answer with ours
       if(host||(phase!=='ready'&&phase!=='results')||!Number.isInteger(m.n)||m.n<=round||!isHash(m.h))return;
-      round=m.n;commitH=m.h;phase='seed';pending=[];
+      round=m.n;commitH=m.h;phase='seed';
       secret=newSecret();
       send({t:'secret',n:round,s:secret});
       clearTimeout(seedT);
@@ -277,10 +284,8 @@ async function onData(m){
       begin(seed);
       return;
     }
-    case 'mv':
-      if(m.n!==round)return;
-      if(phase==='seed'){pending.push(m);return}
-      friendMove(m);
+    case 'mv':         // none can come before the seed is agreed: neither side knows its blocks yet
+      if(m.n===round&&phase!=='seed')friendMove(m);
       return;
     case 'done':
       if(m.n!==round||m.g!==seg||(phase!=='play'&&phase!=='count')||them.done)return;
@@ -339,8 +344,6 @@ function begin(seed){
     clock=setInterval(()=>tickClock(g),250);
   };
   step();
-  const early=pending;pending=[];
-  early.forEach(friendMove);
 }
 /* replay one of the friend's moves; whatever our engine says is their real score */
 function friendMove(m){
@@ -446,10 +449,10 @@ function overtime(){
   clockEl.textContent=fmt(OT);clockEl.classList.remove('low');
   drawThem();
   hint.textContent=(seg===1?'Overtime! ':'Overtime again! ')+'Too close to call, so you both play '+OT+' more seconds'+(seg===MAX_OT?', the last.':'.');
-  countEl.hidden=false;countEl.classList.add('word');countEl.textContent='Overtime';if(G.pulse)G.pulse(countEl);
+  countEl.hidden=false;countEl.classList.add('word');countEl.textContent='Overtime';G.pulse(countEl);
   setTimeout(()=>{
     if(g!==gen||s!==seg)return;
-    countEl.classList.remove('word');countEl.textContent='Go!';if(G.pulse)G.pulse(countEl);
+    countEl.classList.remove('word');countEl.textContent='Go!';G.pulse(countEl);
     setTimeout(()=>{if(g===gen&&s===seg)countEl.hidden=true},500);
     if(!me.done)G.unlock();
   },OT_COUNT);
@@ -463,7 +466,7 @@ function rematch(){
 function left(byMe,why){
   const was=phase!=='idle';
   if(byMe)send({t:'bye'});
-  op++;gen++;phase='idle';round=0;opp=null;pending=[];
+  op++;gen++;phase='idle';round=0;opp=null;
   clearInterval(clock);clearTimeout(grace);clearTimeout(seedT);clearTimeout(tallyT);
   teardown();
   bar.hidden=true;resEl.hidden=true;countEl.hidden=true;countEl.classList.remove('word');
@@ -486,7 +489,8 @@ G.hooks.onMove=({i,r,c})=>{
 G.hooks.onOut=()=>finishMe('Out of moves.');
 
 /* buttons */
-$('vsBtn').addEventListener('click',()=>{openDlg();loadPeer().catch(()=>{})});  // start fetching the library while they choose
+// the button shows for a moment while a match is being set up: opening a room then would strand that match
+$('vsBtn').addEventListener('click',()=>{if(phase!=='idle')return;openDlg();loadPeer().catch(()=>{})});  // start fetching the library while they choose
 $('vsClose').addEventListener('click',cancelDlg);
 $('create').addEventListener('click',()=>create());
 // a whole invite link pasted into the code box becomes its code (the box has no length limit: one would cut a link to "https")

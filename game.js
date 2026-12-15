@@ -14,10 +14,8 @@ let mode='solo',locked=false,soloSt=null;
 for(let i=0;i<N*N;i++){const d=document.createElement('div');d.className='cell';d.dataset.i=i;bd.appendChild(d)}
 const cells=[...bd.children];
 
-function blank(best){
-  const s={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false,n:0,deck:[]};
-  deal(s);return s;
-}
+function blank(best){const s=E.newState(null,best);deal(s);return s}
+const copy=s=>JSON.parse(JSON.stringify(s));
 function fresh(){st=blank(st?Math.max(st.best,st.sc):0)}
 
 /* saved games come from storage or a hot reload: check them before trusting them */
@@ -146,6 +144,7 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');
 const fx=document.createElement('canvas');
 fx.setAttribute('aria-hidden','true');
 fx.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:15;pointer-events:none';
+fx.width=fx.height=0;   // sized only while shards fly: a screen-sized canvas costs a phone megabytes of memory
 document.body.appendChild(fx);
 const fc=fx.getContext('2d');
 // shard motion is measured in 60 Hz frames but steps by real time, so it looks the same on a
@@ -175,7 +174,7 @@ function step(now){
     fc.setTransform(dpr*c,dpr*sn,-dpr*sn,dpr*c,dpr*p.x,dpr*p.y);fc.fillRect(-s/2,-s/2,s,s);
   }
   fc.globalAlpha=1;
-  if(bits.length)requestAnimationFrame(step);else{fxRun=false;fc.setTransform(1,0,0,1,0,0);fc.clearRect(0,0,fx.width,fx.height)}
+  if(bits.length)requestAnimationFrame(step);else{fxRun=false;fx.width=fx.height=0}
 }
 // a damped wobble: it eases out to rest instead of snapping between a few fixed offsets
 function shake(amp){
@@ -201,7 +200,7 @@ function place(i,r,c,how){
   if(mode==='solo')st.best=Math.max(st.best,st.sc);
   sel=-1;dealt=st.n>n0;
   const out=st.over;
-  render();save();
+  render();if(mode==='solo')save();   // a 1v1 move leaves the saved solo game as it was
   void bd.offsetWidth;   // so a cell that popped last move pops again
   // measure everything before changing any class, so the browser lays the page out once
   const fr=frame.getBoundingClientRect(),br=bd.getBoundingClientRect(),c0=cells[0].getBoundingClientRect();
@@ -273,9 +272,10 @@ window.addEventListener('pointermove',e=>{
   if(!drag||e.pointerId!==drag.id)return;
   if(!drag.moved){
     if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<6)return;
+    const p=st.t[drag.i];if(!p){cancelDrag();return}   // placed some other way since the press
     drag.moved=true;
     if(sel>=0)select(sel);
-    const m=metrics(),p=st.t[drag.i];
+    const m=metrics();
     drag.m=m;drag.dim=D[p.s];
     drag.el=document.createElement('div');drag.el.className='ghost';
     drag.el.innerHTML=pieceHTML(p,m.cs+'px',(m.pitch-m.cs)+'px');
@@ -343,6 +343,8 @@ function landGlide(){
 }
 window.addEventListener('pointerup',e=>endDrag(e,false));
 window.addEventListener('pointercancel',e=>endDrag(e,true));
+// switching away mid-drag may never deliver the release: drop the held block rather than leave it stuck to the page
+window.addEventListener('blur',()=>{landGlide();cancelDrag()});
 /* Enter or Space on a focused block: pointer clicks are handled above, so only take keyboard clicks (detail 0) */
 tray.addEventListener('click',e=>{
   if(e.detail!==0)return;
@@ -364,7 +366,7 @@ bd.addEventListener('pointermove',e=>{
   pvKey=k;kbd=false;showPv();
 });
 bd.addEventListener('click',e=>{
-  if(sel<0||st.over||locked)return;
+  if(drag||sel<0||st.over||locked)return;   // a second finger's tap waits, like keys, while a block is held
   const el=e.target.closest('.cell');if(!el)return;
   aimAt(el);
   if(!place(sel,cur.r,cur.c)){pvKey='';showPv()}
@@ -372,7 +374,8 @@ bd.addEventListener('click',e=>{
 bd.addEventListener('pointerleave',()=>{if(!drag&&!kbd){clearPv();pvKey=''}});
 document.addEventListener('keydown',e=>{
   landGlide();
-  if(st.over||locked||(e.target.closest&&e.target.closest('input,.dlg'))||document.querySelector('.dlg:not([hidden])'))return;
+  // keys wait while a block is held: placing it from the keyboard would pull it out from under the pointer
+  if(drag||st.over||locked||(e.target.closest&&e.target.closest('input,.dlg'))||document.querySelector('.dlg:not([hidden])'))return;
   if(e.key.length===1&&e.key>='1'&&e.key<='3'){kbd=true;select(+e.key-1);return}
   if(sel<0)return;
   const mv={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[e.key];
@@ -393,6 +396,7 @@ function start(data){
   const saved=load();
   st=(data&&valid(data.st)?norm(data.st):null)||saved||blank(0);
   if(st.t.every(p=>!p))deal(st);
+  st.over=!st.t.some(p=>p&&anyFit(st.b,S[p.s]));   // from the board, not the save's word for it
   setSound();render();
   if(st.over)showOver();
 }
@@ -408,8 +412,9 @@ window.Gridpop={
   sets:()=>st.n,       // how many sets of blocks this player has been dealt
   stuck:()=>st.over,   // no block in hand fits
   // 1v1: a copy of the game after each move, so moves the friend never counted can be taken back
-  snap:()=>JSON.parse(JSON.stringify(st)),
-  restore(s){if(mode!=='vs')return;cancelDrag();st=s;sel=-1;render()},
+  snap:()=>copy(st),
+  // a copy, so play after a take-back cannot change the snapshot a second take-back would return to
+  restore(s){if(mode!=='vs')return;cancelDrag();st=copy(s);sel=-1;render()},
   startVs(seed){
     cancelDrag();
     if(mode==='solo'){soloSt=st;save()}
@@ -419,8 +424,8 @@ window.Gridpop={
     render();
   },
   unlock(){locked=false},
-  lock(){landGlide();locked=true;cancelDrag();   // a drop made before time ran out still counts
-if(sel>=0)select(sel);clearPv()},
+  // a drop made before time ran out still counts
+  lock(){landGlide();locked=true;cancelDrag();if(sel>=0)select(sel);clearPv()},
   endVs(){
     if(mode!=='vs')return;
     cancelDrag();

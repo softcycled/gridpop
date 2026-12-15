@@ -45,7 +45,6 @@ h1{grid-area:t;justify-self:start;display:flex;align-items:center;gap:7px;margin
 .cell.pv{opacity:.72}
 .cell.hl{filter:brightness(1.3) saturate(1.2);box-shadow:inset var(--bv) var(--bv) 0 rgba(255,255,255,.5),inset calc(var(--bv)*-1) calc(var(--bv)*-1) 0 rgba(0,0,0,.2),0 0 0 2px #fff}
 .cell.bad{background:color-mix(in srgb,var(--hot) 30%,var(--hole))}
-/* placing: blocks drop in and squash */
 /* placing: a tapped piece drops in square by square, squashes and settles; a dragged piece has
    already glided into place, so it only presses down. Squash from the bottom edge, like a landing. */
 .cell.land{transform-origin:50% 100%;animation:land .34s var(--dl,0s) both}
@@ -159,7 +158,7 @@ h1{font-size:30px}
 }
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 /* versus */
-.vsbar{grid-area:v;justify-self:center;display:flex;align-items:center;gap:14px;margin-top:8px;padding:6px 6px 6px 6px;border-radius:16px;background:rgba(42,24,56,.07);box-shadow:inset 0 2px 0 rgba(42,24,56,.08)}
+.vsbar{grid-area:v;justify-self:center;display:flex;align-items:center;gap:14px;margin-top:8px;padding:6px;border-radius:16px;background:rgba(42,24,56,.07);box-shadow:inset 0 2px 0 rgba(42,24,56,.08)}
 .vsbar[hidden]{display:none}
 .mini{flex:none;display:grid;grid-template-columns:repeat(8,5px);gap:1px;padding:3px;border-radius:6px;background:var(--board)}
 .mini i{height:5px;border-radius:1px;background:var(--hole)}

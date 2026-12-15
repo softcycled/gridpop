@@ -52,7 +52,7 @@ function trace({seed=null,dealSeed=1,who,pseed,limit,cfg=E.GEN}){
   const rng=seeded(pseed);
   let s;
   const real=Math.random;
-  if(seed==null){Math.random=seeded(dealSeed);s={b:Array(N*N).fill(-1),t:[],sc:0,best:0,best0:0,combo:0,miss:0,over:false,n:0,deck:[]};E.deal(s,cfg)}
+  if(seed==null){Math.random=seeded(dealSeed);s=E.newState();E.deal(s,cfg)}
   else s=newVs(seed,cfg);
   let t=0;const pts=[[0,0]];
   try{

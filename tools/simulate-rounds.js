@@ -1,64 +1,13 @@
 // Round length and overtime simulation: two bots race the clock on the same blocks.
 // Run from the repo root:  node tools/simulate-rounds.js [matches]
 // Backs ROUND, OT, MAX_OT and CLOSE in versus.js. Players differ in mistakes (eps) and seconds per block (spd).
-const E=require('../engine.js');
-const{N,S,fits,anyFit,applyMove,newVs,seeded}=E;
+const bot=require('./bot.js');
 const MATCHES=Number(process.argv[2])||600;
 
-const tmp=new Int8Array(N*N);
-function judge(b,sh,r,c,combo){
-  for(let i=0;i<N*N;i++)tmp[i]=b[i]>=0?1:0;
-  for(const[y,x]of sh)tmp[(r+y)*N+c+x]=1;
-  const fullR=[],fullC=[];
-  for(let k=0;k<N;k++){let fr=1,fc=1;for(let j=0;j<N;j++){if(!tmp[k*N+j])fr=0;if(!tmp[j*N+k])fc=0}if(fr)fullR.push(k);if(fc)fullC.push(k)}
-  for(const k of fullR)for(let j=0;j<N;j++)tmp[k*N+j]=0;
-  for(const k of fullC)for(let j=0;j<N;j++)tmp[j*N+k]=0;
-  const lines=fullR.length+fullC.length;
-  let holes=0,trans=0;
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-    const v=tmp[y*N+x],L=x?tmp[y*N+x-1]:1,U=y?tmp[(y-1)*N+x]:1,R=x<N-1?tmp[y*N+x+1]:1,Dn=y<N-1?tmp[(y+1)*N+x]:1;
-    if(!v&&L&&U&&R&&Dn)holes++;
-    if(v!==L)trans++;if(v!==U)trans++;
-    if(x===N-1&&v!==1)trans++;if(y===N-1&&v!==1)trans++;
-  }
-  return sh.length+10*lines*lines*(combo+1)-6*holes-0.6*trans;
-}
-function options(b,t,combo){
-  const out=[];
-  for(let i=0;i<3;i++){const p=t[i];if(!p)continue;const sh=S[p.s];
-    for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(fits(b,sh,r,c))out.push({i,r,c,v:judge(b,sh,r,c,combo)})}
-  return out;
-}
-function after(b,sh,r,c,combo){judge(b,sh,r,c,combo);return Array.from(tmp,(v,k)=>v?0:-1)}
-function ranked(s){
-  const first=options(s.b,s.t,s.combo).sort((a,b)=>b.v-a.v).slice(0,10);
-  for(const o of first){
-    const b2=after(s.b,S[s.t[o.i].s],o.r,o.c,s.combo),t2=s.t.map((p,k)=>k===o.i?null:p);
-    let v=o.v;
-    if(t2.some(p=>p)){
-      const next=options(b2,t2,s.combo);
-      if(!next.length)v-=1000;
-      else{let nb=-Infinity;for(const n of next)if(n.v>nb)nb=n.v;v+=nb;for(const p of t2)if(p&&!anyFit(b2,S[p.s]))v-=300}
-    }
-    o.total=v;
-  }
-  return first.sort((a,b)=>b.total-a.total);
-}
-// a player: mistake rate (picks among the next few best instead of the best) and seconds per block
-const gauss=rng=>{let u=0,v=0;while(!u)u=rng();while(!v)v=rng();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
-function trace(seed,who,pseed,limit){
-  const s=newVs(seed),rng=seeded(pseed);
-  let t=0;const pts=[[0,0]];
-  while(!s.over&&t<limit){
-    const list=ranked(s);
-    const pick=rng()<who.eps?list[Math.min(list.length-1,1+Math.floor(rng()*4))]:list[0];
-    t+=who.spd*Math.exp(0.35*gauss(rng));
-    applyMove(s,pick.i,pick.r,pick.c);
-    pts.push([t,s.sc]);
-  }
-  return{pts,overAt:s.over?t:Infinity};
-}
-const at=(tr,T)=>{let v=0;for(const[t,sc]of tr.pts){if(t>T)break;v=sc}return v};
+// a player: mistake rate (picks among the next few best instead of the best) and seconds per block;
+// the shared bot (tools/bot.js), always thinking one block ahead
+const trace=(seed,who,pseed,limit)=>bot.trace({seed,who:{...who,look:1},pseed,limit});
+const at=bot.at;
 
 const P={strong:{eps:0.08,spd:2.0},good:{eps:0.2,spd:2.3},casual:{eps:0.45,spd:2.8}};
 const pairs=[['strong','strong'],['strong','good'],['good','casual']];
@@ -106,7 +55,7 @@ for(const[name,list]of Object.entries(runs)){
   console.log(name+': mean score at 2:30 '+mean.toFixed(0)+'; margin percentiles 10/25/50: '+[0.1,0.25,0.5].map(p=>m[Math.floor(p*m.length)]).join(', '));
 }
 console.log('\nrule'.padEnd(45)+Object.keys(runs).join('            | ')+'   (first player win %, overtime once/twice, mean length)');
-show('3:00 flat (now)',judgeRule(180,0,0,()=>false));
+show('3:00 flat (before)',judgeRule(180,0,0,()=>false));
 show('2:30 flat',judgeRule(150,0,0,()=>false));
 show('2:45 flat',judgeRule(165,0,0,()=>false));
 for(const pctTh of [0.03,0.05,0.08,0.1])for(const abs of [10,20,30])

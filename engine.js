@@ -129,8 +129,10 @@ function applyMove(s,i,r,c,cfg=GEN){
   s.over=!s.t.some(q=>q&&anyFit(s.b,S[q.s]));
   return{gain,lines,hit,old};
 }
-const newVs=(seed,cfg=GEN)=>{const s={b:Array(N*N).fill(-1),t:[],sc:0,best:0,best0:0,combo:0,miss:0,over:false,seed:seed>>>0,n:0,deck:[]};deal(s,cfg);return s};
+/* an empty board with nothing dealt yet; a seed makes it a 1v1 game */
+const newState=(seed=null,best=0)=>{const s={b:Array(N*N).fill(-1),t:[],sc:0,best,best0:best,combo:0,miss:0,over:false,n:0,deck:[]};if(seed!=null)s.seed=seed>>>0;return s};
+const newVs=(seed,cfg=GEN)=>{const s=newState(seed);deal(s,cfg);return s};
 
-const E={N,COLS,S,D,FAM,FAMS,HEAVY,AWK,GEN,fits,anyFit,scan,lineCells,seeded,buildDeck,drawSet,deal,applyMove,newVs};
+const E={N,COLS,S,D,FAM,FAMS,HEAVY,AWK,GEN,fits,anyFit,scan,lineCells,seeded,buildDeck,drawSet,deal,applyMove,newState,newVs};
 if(typeof module!=='undefined'&&module.exports)module.exports=E;else root.GridpopEngine=E;
 })(typeof window!=='undefined'?window:globalThis);
