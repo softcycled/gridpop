@@ -113,6 +113,12 @@ async function arm(w){
   $b('joinForm').requestSubmit();
   const roundStarted=async()=>until(()=>vis($a('vsBar'))&&vis($b('vsBar'))&&!$a('count').hidden&&!$b('count').hidden,15000);
   const goTime=async()=>until(()=>$a('count').hidden&&$b('count').hidden,6000);
+  // what each screen showed when a new round did not start, so a rare failure says why on its first run
+  const side=(name,w,$)=>name+': bar '+(vis($('vsBar'))?'shown':'hidden')+', count '+($('count').hidden?'hidden':'"'+$('count').textContent+'"')+
+    ', results '+(vis($('vsOver'))?'shown':'hidden')+', rematch "'+$('rematch').textContent+'"'+($('rematch').disabled?' (off)':'')+', hint "'+$('hint').textContent+'"'+
+    ', last sent '+w.__sent.slice(-4).map(m=>m.t+(m.n!==undefined?m.n:'')).join(',')+(w.__errors.length?', PeerJS: '+w.__errors.slice(-3).join('; '):'');
+  // the first spot where two trays differ, with a little of each around it
+  const diff=(x,y)=>{let i=0;while(i<x.length&&x[i]===y[i])i++;return 'trays differ at '+i+' of '+x.length+'/'+y.length+': host …'+x.slice(Math.max(0,i-40),i+60)+'… guest …'+y.slice(Math.max(0,i-40),i+60)+'…'};
   let ok=await until(()=>(/Retrying/.test($b('vsStatus').textContent)&&(sawRetry=$b('vsStatus').textContent),vis($a('vsBar')))&&vis($b('vsBar'))&&!$a('count').hidden&&!$b('count').hidden,90000);
   const secs=((Date.now()-t0)/1000).toFixed(1),errsSeen=[...a.__errors.map(e=>'host '+e),...b.__errors.map(e=>'guest '+e)];
   log(ok,'vs: versions agreed, seed agreed, both players in the match after '+secs+' s'+(errsSeen.length?' (PeerJS events: '+errsSeen.join('; ')+')':'')+(ok?'':' ('+$b('vsStatus').textContent+')'));
@@ -123,8 +129,10 @@ async function arm(w){
   const commit=a.__sent.find(m=>m.t==='commit'),reveal=a.__sent.find(m=>m.t==='reveal');
   const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(reveal.s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
   log(commit.h===h&&commit.h!==reveal.s,'integrity: the commit is the hash of the revealed secret, not the secret itself');
-  const tray1=$a('tray').innerHTML;
-  log(tray1===$b('tray').innerHTML,'vs: both players got identical blocks');
+  // the blocks in a tray; "deal" only marks the drop-in animation, and each screen clears it on its next redraw
+  const trayOf=$=>$('tray').innerHTML.replace(/ deal\b/g,'');
+  const tray1=trayOf($a);
+  log(tray1===trayOf($b),'vs: both players got identical blocks');
   key(a,'1');key(a,'Enter');
   log(sc(ad)===0,'vs: input locked during the countdown');
 
@@ -160,8 +168,15 @@ async function arm(w){
 
   /* ---------- round 2: guest cheats with an illegal move and a fake score ---------- */
   $b('rematch').click();
+  const t2=Date.now();
   ok=await roundStarted();
-  log(ok&&$a('tray').innerHTML===$b('tray').innerHTML&&$a('tray').innerHTML!==tray1,'round 2: guest rematch, new blocks, identical for both');
+  {
+    const ta=trayOf($a),tb=trayOf($b),secs2=((Date.now()-t2)/1000).toFixed(1)+' s';
+    const pass=ok&&ta===tb&&ta!==tray1;
+    log(pass,'round 2: guest rematch, new blocks, identical for both'+(pass?'':' ('+[
+      ok?'round started after '+secs2:'no round start seen within '+secs2+'; '+side('host',a,$a)+' | '+side('guest',b,$b),
+      ok&&ta!==tb&&diff(ta,tb),ta===tray1&&'host has the same blocks as round 1'].filter(Boolean).join('; ')+')'));
+  }
   await goTime();
   placeAny(b,bd);
   await until(()=>+$a('themSc').textContent===sc(bd)&&sc(bd)>0,5000);
