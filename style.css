@@ -191,15 +191,54 @@ body.vs{--chrome:280px}
 .card{width:min(380px,100%);display:grid;gap:12px;justify-items:center;text-align:center;padding:24px 20px 26px;border-radius:26px;background:linear-gradient(180deg,#fffaf1,var(--shell) 30%,var(--shade));box-shadow:inset 0 2px 0 #fff,0 7px 0 var(--rim),0 26px 50px rgba(8,14,70,.5);animation:up .4s cubic-bezier(.25,1.4,.5,1) both}
 .card h2{margin:0;font:400 30px/1.05 var(--disp)}
 .card p{margin:0;color:var(--mut);font-weight:800}
-#vsMenu,#vsWait{display:grid;gap:12px;justify-items:center;width:100%}
-#vsMenu[hidden],#vsWait[hidden]{display:none}
+#vsMenu,#vsBusy,#vsWait{display:grid;gap:12px;justify-items:center;width:100%}
+#vsMenu[hidden],#vsBusy[hidden],#vsWait[hidden]{display:none}
 .join{display:flex;gap:8px;justify-content:center;width:100%}
 .join input{width:9em;min-height:44px;padding:0 14px;border-radius:14px;border:0;background:var(--board);box-shadow:inset 0 4px 0 rgba(0,0,0,.45),0 2px 0 #fff;color:#fff;font:400 22px var(--disp);letter-spacing:.12em;text-transform:uppercase;text-align:center}
 .join input::placeholder{color:rgba(255,255,255,.35)}
 .join input:focus{outline:3px solid var(--hot);outline-offset:2px}
-.code{font:400 48px/1 var(--disp);letter-spacing:.1em;color:var(--hot)}
+/* lobby: the same bevelled blocks as the board, for the loading screen, the connecting loader, the code and the seats */
+.bootmark i,.loader i,.tiles span,.seat i,.seat.them.in i{--bv:calc(var(--sz)/9);background:var(--c);background:linear-gradient(180deg,color-mix(in srgb,var(--c) 80%,#fff) 0,var(--c) 45%);box-shadow:inset var(--bv) var(--bv) 0 rgba(255,255,255,.35),inset calc(var(--bv)*-1) calc(var(--bv)*-1) 0 rgba(0,0,0,.28);border:0}
+/* connecting: three blocks hop in turn and squash as they land */
+.loader{display:flex;gap:10px;align-items:flex-end;height:58px;--sz:24px}
+.loader i{width:var(--sz);height:var(--sz);border-radius:6px;transform-origin:50% 100%;animation:hop 1s calc(var(--k)*.16s) infinite}
+.loader i:nth-child(1){--c:var(--hot);--k:0}.loader i:nth-child(2){--c:var(--sun);--k:1}.loader i:nth-child(3){--c:#2ec4f1;--k:2}
+@keyframes hop{0%,60%,100%{transform:none;animation-timing-function:cubic-bezier(.3,.6,.5,1)}22%{transform:translateY(-26px) rotate(90deg);animation-timing-function:cubic-bezier(.5,0,.8,.5)}44%{transform:scale(1.18,.8)}}
+/* the room code as a row of letter blocks that drop in */
+.tiles{display:flex;gap:6px;justify-content:center;--sz:min(52px,calc((100vw - 120px)/5));font:400 calc(var(--sz)*.6)/1 var(--disp);color:#fff}
+.tiles[hidden]{display:none}
+.tiles span{width:var(--sz);height:calc(var(--sz)*1.08);display:grid;place-items:center;border-radius:10px;-webkit-text-stroke:4px var(--ink);paint-order:stroke fill;text-shadow:0 3px 0 var(--ink);animation:tilein .45s cubic-bezier(.3,1.5,.5,1) calc(var(--k)*70ms) both}
+@keyframes tilein{from{transform:translateY(-30px) scale(.5);opacity:0}}
+.share{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#vsWait.joined .step,#vsWait.joined .share,#vsWait.joined .keep{display:none}   /* the friend is in: the invite is done with */
+/* you and the friend's seat: dashed and breathing while it waits, a block that pops in when they join */
+.seats{display:flex;align-items:center;gap:14px}
+.seats b{font:400 18px var(--disp);color:var(--mut)}
+.seat{display:grid;justify-items:center;gap:5px;font-size:14px;font-weight:800;color:var(--ink);--sz:44px}
+.seat i{width:var(--sz);height:var(--sz);border-radius:11px;--c:#2ec4f1}
+.seat.them i{background:none;box-shadow:none;border:3px dashed var(--rim);animation:seatwait 1.4s ease-in-out infinite}
+.seat.them.in i{--c:var(--hot);animation:seatin .5s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes seatwait{50%{transform:scale(.88);opacity:.55}}
+@keyframes seatin{from{transform:scale(.3);opacity:0}}
 .status{min-height:1.5em;font-size:14px}
 .keep{font-size:13px;opacity:.85;max-width:30ch}
-@media(max-height:420px){.dlg{padding:8px}.card{gap:8px;padding:14px 18px}.card h2{font-size:26px}.code{font-size:38px}}
+@media(max-height:420px){.dlg{padding:8px}.card{gap:8px;padding:14px 18px}.card h2{font-size:26px}.tiles{--sz:40px}.seats{display:none}}
 @media(min-width:880px) and (min-height:560px){body.vs{--bs:clamp(300px,calc(100svh - 320px),620px)}body.vs .btns{display:flex}}
 @media(orientation:landscape) and (max-height:559px){body.vs{--bs:clamp(180px,calc(100svh - 56px),560px)}}
+/* loading screen: the logo's blocks drop in and a row of cells lights up in a wave until the game is ready */
+#boot{position:fixed;inset:0;z-index:30;display:grid;place-content:center;justify-items:center;gap:30px;background:var(--field);transition:opacity .35s ease-out,visibility 0s .35s;animation:bootgone .3s 4s forwards}
+@keyframes bootgone{to{opacity:0;visibility:hidden}}   /* a safety net: it goes by itself even if a script error stops game.js from removing it */
+#boot.done{opacity:0;visibility:hidden;pointer-events:none}
+/* reduced motion zeroes every animation delay, which would end the safety net at once and skip the loading screen;
+   it keeps its 4 s, and the row shows lit and still instead of waving */
+@media(prefers-reduced-motion:reduce){#boot{animation:bootgone .01ms 4s forwards!important}#boot .bootrow i{animation:none!important;background:var(--c)}}
+.bootmark{display:grid;grid-template-columns:repeat(2,var(--sz));gap:7px;--sz:48px;transition:transform .35s ease-out}
+#boot.done .bootmark{transform:scale(1.15)}
+.bootmark i{height:var(--sz);border-radius:10px;animation:bootdrop .5s cubic-bezier(.3,1.5,.5,1) calc(var(--k)*90ms) both}
+.bootmark i:nth-child(1){--c:var(--hot);--k:0}.bootmark i:nth-child(2){--c:var(--sun);--k:1}.bootmark i:nth-child(3){--c:#2ec4f1;--k:3}.bootmark i:nth-child(4){--c:#3ddc84;--k:2}
+@keyframes bootdrop{from{transform:translateY(-70px) scale(.6);opacity:0}}
+.bootrow{display:flex;gap:4px;padding:6px;border-radius:12px;background:var(--board);box-shadow:inset 0 3px 0 rgba(0,0,0,.45),0 2px 0 rgba(255,255,255,.15)}
+.bootrow i{width:16px;height:16px;border-radius:4px;background:var(--hole);animation:wave 1.2s calc(var(--k)*90ms + .3s) infinite both}
+.bootrow i:nth-child(1){--c:#ff4d5e;--k:0}.bootrow i:nth-child(2){--c:#ff9f1c;--k:1}.bootrow i:nth-child(3){--c:#ffd23f;--k:2}.bootrow i:nth-child(4){--c:#3ddc84;--k:3}
+.bootrow i:nth-child(5){--c:#2ec4f1;--k:4}.bootrow i:nth-child(6){--c:#4d7cff;--k:5}.bootrow i:nth-child(7){--c:#b45cff;--k:6}.bootrow i:nth-child(8){--c:#ff4d5e;--k:7}
+@keyframes wave{0%,55%,100%{background:var(--hole);transform:none}18%{background:var(--c);transform:translateY(-3px)}}

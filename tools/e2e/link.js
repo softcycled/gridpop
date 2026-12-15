@@ -15,18 +15,19 @@ const{spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=req
 const{findBrowser,arg}=require('./browser.js');
 const URL0=(arg('url')||'https://gridpopgame.vercel.app/').replace(/#.*$/,'');
 const ALL=['direct','away','relay'],RUN=arg('only')?arg('only').split(','):ALL;
+if(RUN.some(k=>!ALL.includes(k))){console.error('--only takes '+ALL.join(', '));process.exit(2)}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const browserPath=findBrowser();
 if(!browserPath){console.error('No Edge or Chrome found. Pass --browser="path to the browser" or set BROWSER.');process.exit(2)}
 
 /* a minimal DevTools Protocol client (Node's built-in WebSocket) */
-let ws,id=0;const pend={},logs={};
+let ws,id=0;const pend={},logs={},ctxs=[];
 const cdp=(method,params={},sessionId)=>new Promise((ok,no)=>{const i=++id;pend[i]={ok,no};ws.send(JSON.stringify({id:i,method,params,sessionId}))});
 async function person(name,relayOnly){
   const{browserContextId}=await cdp('Target.createBrowserContext');   // its own storage, like another device
   const{targetId}=await cdp('Target.createTarget',{url:'about:blank',browserContextId});
   const{sessionId}=await cdp('Target.attachToTarget',{targetId,flatten:true});
-  logs[sessionId]=[];
+  logs[sessionId]=[];ctxs.push(browserContextId);
   await cdp('Runtime.enable',{},sessionId);await cdp('Page.enable',{},sessionId);await cdp('Network.enable',{},sessionId);
   // every connection may only use relay addresses, and relay errors are written down
   if(relayOnly)await cdp('Page.addScriptToEvaluateOnNewDocument',{source:`{const O=RTCPeerConnection,P=function(c,...a){const pc=new O({...(c||{}),iceTransportPolicy:'relay'},...a);pc.addEventListener('icecandidateerror',e=>console.info('relay error',e.url,e.errorCode,e.errorText));return pc};P.prototype=O.prototype;window.RTCPeerConnection=P}`},sessionId);
@@ -72,6 +73,8 @@ browser.stderr.on('data',d=>{
     let fails=0;
     for(const kind of RUN){
       let r;try{r=await check(kind)}catch(e){r=[false,'harness error: '+e.message]}
+      // close both people before the next check, so a finished match cannot use the line it tests
+      for(const c of ctxs.splice(0))await cdp('Target.disposeBrowserContext',{browserContextId:c}).catch(()=>{});
       if(!r[0])fails++;
       console.log((r[0]?'PASS ':'FAIL ')+kind+': '+r[1]);
     }

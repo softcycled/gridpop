@@ -7,8 +7,8 @@
 <meta name="claude:search" content="Gridpop is a block-placement puzzle game on an 8 by 8 board. Drag chunky coloured blocks onto the grid; fill a whole row or column to clear it and score, with combo bonuses for clearing on back-to-back moves. Play solo, or 1v1 a friend online with the same blocks in 2½-minute rounds, with overtime for neck-and-neck finishes. Looks like a toy: bright bevelled square blocks with a light top edge and a dark bottom edge, set into a dark board in a cream case on a cobalt background, with lively animations for placing and clearing. Similar to 1010 or block blast style puzzles.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- loaded without holding up the first paint: if Google Fonts is slow or blocked, the game shows at once in the fallback fonts -->
-<link href="https://fonts.googleapis.com/css2?family=Titan+One&family=Figtree:wght@600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<!-- loaded without holding up the first paint: the loading screen waits for it (at most 2 s), and if Google Fonts is slow or blocked the game shows in the fallback fonts -->
+<link id="fontcss" href="https://fonts.googleapis.com/css2?family=Titan+One&family=Figtree:wght@600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="style.css">
 <meta name="theme-color" content="#2f47cf">
 <meta name="description" content="A block puzzle to play solo or 1v1 with a friend: you both get the same blocks, and the higher score wins.">
@@ -26,6 +26,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%232f47cf%27/%3E%3Crect x=%274%27 y=%274%27 width=%2711%27 height=%2711%27 rx=%272%27 fill=%27%23ff5a3c%27/%3E%3Crect x=%2717%27 y=%274%27 width=%2711%27 height=%2711%27 rx=%272%27 fill=%27%23ffc531%27/%3E%3Crect x=%274%27 y=%2717%27 width=%2711%27 height=%2711%27 rx=%272%27 fill=%27%232ec4f1%27/%3E%3Crect x=%2717%27 y=%2717%27 width=%2711%27 height=%2711%27 rx=%272%27 fill=%27%233ddc84%27/%3E%3C/svg%3E">
 </head>
 <body>
+<div id="boot" role="status" aria-label="Loading Gridpop"><div class="bootmark"><i></i><i></i><i></i><i></i></div><div class="bootrow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
 <main class="app">
   <header class="top">
     <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Gridpop</h1>
@@ -78,10 +79,15 @@
         <button>Join</button>
       </form>
     </div>
+    <div id="vsBusy" hidden>
+      <div class="loader" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="tiles" id="busyCode" hidden></div>
+    </div>
     <div id="vsWait" hidden>
-      <p>Send your friend this code</p>
-      <div class="code" id="roomCode">-----</div>
-      <button id="copyLink">Copy invite link</button>
+      <p class="step">Send your friend this code</p>
+      <div class="tiles" id="roomCode">-----</div>
+      <div class="share"><button class="go" id="shareLink" hidden>Share invite</button><button id="copyLink">Copy invite link</button></div>
+      <div class="seats" aria-hidden="true"><div class="seat"><i></i>You</div><b>vs</b><div class="seat them" id="seatThem"><i></i>Friend</div></div>
       <p class="keep">Come back to this page after you send it: your room only stays open while the game is open.</p>
     </div>
     <p class="status" id="vsStatus" aria-live="polite"></p>

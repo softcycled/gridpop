@@ -116,9 +116,9 @@ function relay(){
 }
 const peerOpts=()=>({config:{iceServers:ice||STUN}});
 async function ready(){
-  if(!window.crypto||!crypto.subtle){say('Online play needs a secure page. Open the game from its https link.');return false}
+  if(!window.crypto||!crypto.subtle){fail('Online play needs a secure page. Open the game from its https link.');return false}
   try{await Promise.all([loadPeer(),relay()]);return true}
-  catch(e){say('Online play could not load. Check your internet connection and try again.');return false}
+  catch(e){fail('Online play could not load. Check your internet connection and try again.');return false}
 }
 function errText(err){
   if(err.type==='peer-unavailable')return 'No room with that code. Check it with your friend; a room closes when its creator leaves.';
@@ -134,18 +134,26 @@ function teardown(){
   try{if(p)p.destroy()}catch(e){}
 }
 
-/* dialog */
+/* dialog: the menu (make or join a room), a busy screen while connecting, and the waiting room */
+const views={menu:$('vsMenu'),busy:$('vsBusy'),wait:$('vsWait')},seat=$('seatThem'),closeBtn=$('vsClose');
+function view(v,title){for(const k in views)views[k].hidden=k!==v;views.wait.classList.remove('joined');$('vsTitle').textContent=title;closeBtn.textContent='Cancel'}
+// a room code as a row of letter blocks, each its own colour
+function tiles(el,code){el.replaceChildren(...[...code].map((ch,k)=>{const s=document.createElement('span');s.textContent=ch;s.style.setProperty('--c',G.COLS[(k*2+1)%G.COLS.length]);s.style.setProperty('--k',k);return s}))}
+// a dead end: back to the menu with the reason, any code still in the box, so trying again is one tap
+function fail(msg){view('menu','Play a friend');say(msg);$('create').focus()}
 function openDlg(){
   dlg.hidden=false;app.inert=true;
-  $('vsMenu').hidden=false;$('vsWait').hidden=true;say('');
+  view('menu','Play a friend');say('');
   $('create').focus();
 }
 function closeDlg(){dlg.hidden=true;app.inert=false}
-function cancelDlg(){op++;closeDlg();if(phase==='idle')teardown()}
+// before a friend is in this only closes the dialog; once they are (the match is starting) it leaves the match
+function cancelDlg(){if(phase!=='idle'){left(true);return}op++;closeDlg();teardown()}
 
 async function create(tries=0){
   const my=++op;
-  say('Opening a room…');
+  view('busy','Opening a room');$('busyCode').hidden=true;closeBtn.focus();
+  if(!tries)say('');           // a retry keeps its "Retrying…" line
   if(!await ready()||my!==op)return;
   teardown();host=true;
   const code=newCode();
@@ -154,10 +162,10 @@ async function create(tries=0){
   p.on('open',()=>{           // also fires again after a successful reconnect
     if(p!==peer)return;
     rec=0;
-    $('vsMenu').hidden=true;$('vsWait').hidden=false;
-    $('roomCode').textContent=code;
+    if(phase!=='idle')return;  // reconnected mid-match: the waiting room is long gone
+    view('wait','Your room');seat.classList.remove('in');
     say('Waiting for your friend to join…');
-    if(!shown){shown=true;$('copyLink').focus()}
+    if(!shown){shown=true;tiles($('roomCode'),code);($('shareLink').hidden?$('copyLink'):$('shareLink')).focus()}
   });
   p.on('connection',c=>{
     if(p!==peer)return;
@@ -168,7 +176,7 @@ async function create(tries=0){
   setTimeout(()=>{
     if(my!==op||p!==peer||shown)return;
     if(tries<RETRIES){say('The matchmaking server did not answer. Retrying…');create(tries+1)}
-    else say(errText({type:'network'}));
+    else fail(errText({type:'network'}));
   },OPEN_TIMEOUT);
   // the matchmaking link can drop while waiting; reconnect so the code keeps working
   p.on('disconnected',()=>{if(p===peer&&!p.destroyed)try{p.reconnect()}catch(e){}});
@@ -185,7 +193,7 @@ async function create(tries=0){
         return;
       }
     }
-    say(errText(err));
+    fail(errText(err));
   });
 }
 /* the free PeerJS server sometimes drops a browser; these errors are worth a retry */
@@ -194,7 +202,8 @@ async function join(raw){
   const code=codeOf(raw);
   if(code.length!==5){say('Room codes are 5 letters and numbers.');return}
   const my=++op;
-  say('Joining room '+code+'…');
+  view('busy','Joining room');tiles($('busyCode'),code);$('busyCode').hidden=false;closeBtn.focus();
+  say('Looking for the room…');
   if(!await ready()||my!==op)return;
   host=false;
   joinTry(code,my,1,Date.now()+ROOM_WAIT);
@@ -221,12 +230,12 @@ function joinTry(code,my,n,until){
       // No answer and no "no room" either: the server may still list a room whose page is paused, and the
       // request went to a page that cannot answer. Knock again, so it gets through once the friend is back.
       if(Date.now()<until){say('Still trying to reach your friend… Their game needs to be open: if they left it to send you the link, they need to switch back to it.');dial();return}
-      say('Could not connect to your friend. One of your networks may block direct connections (common on school or office wifi); try mobile data or another network.');
+      fail('Could not connect to your friend. One of your networks may be blocking games like this (common on school or office wifi); try mobile data or another network.');
     },JOIN_TIMEOUT);
   };
   setTimeout(()=>{
     if(my!==op||p!==peer||opened||failed)return;
-    if(!retry('The matchmaking server did not answer.'))say(errText({type:'network'}));
+    if(!retry('The matchmaking server did not answer.'))fail(errText({type:'network'}));
   },OPEN_TIMEOUT);
   p.on('open',()=>{
     if(p!==peer)return;
@@ -245,7 +254,7 @@ function joinTry(code,my,n,until){
     }
     if(serverTrouble(err)&&retry('The matchmaking server dropped the connection.'))return;
     failed=true;
-    say(errText(err));
+    fail(errText(err));
   });
 }
 function wire(c){
@@ -259,7 +268,7 @@ function wire(c){
   // they gave up): closing it would kill the code they are about to retry from another network.
   const gone=()=>{
     if(c!==conn)return;
-    if(host&&phase==='idle'&&peer&&!peer.destroyed){conn=null;clearTimeout(helloT);say('Waiting for your friend to join…');return}
+    if(host&&phase==='idle'&&peer&&!peer.destroyed){conn=null;clearTimeout(helloT);seat.classList.remove('in');say('Waiting for your friend to join…');return}
     left(false);
   };
   c.on('close',gone);c.on('error',gone);
@@ -272,10 +281,14 @@ async function onData(m){
     case 'hello':
       if(phase!=='idle')return;
       clearTimeout(helloT);
-      if(m.v!==PROTO){say('You and your friend have different versions of Gridpop. Both refresh the page, then try again.');teardown();return}
+      if(m.v!==PROTO){teardown();fail('You and your friend have different versions of Gridpop. Both refresh the page, then try again.');return}
       phase='ready';wins={me:0,them:0};
-      closeDlg();say('');
+      // the friend is in: the host sees their seat fill, and the dialog stays up until the countdown (begin)
+      if(host){view('wait','Friend joined!');views.wait.classList.add('joined');seat.classList.add('in')}else view('busy','Joined!');
+      say('Starting the match…');closeBtn.textContent='Leave';
       if(host)newRound();
+      // the guest waits for the host's commit; a host whose game hangs here must not leave it on "Joined!" forever
+      else{clearTimeout(seedT);seedT=setTimeout(()=>{if(phase==='ready')abort('Your friend’s game never started the round.')},SECRET_WAIT)}
       return;
     case 'commit':     // guest: the host has locked in its secret; answer with ours
       if(host||(phase!=='ready'&&phase!=='results')||!Number.isInteger(m.n)||m.n<=round||!isHash(m.h))return;
@@ -340,6 +353,7 @@ async function newRound(){
 function begin(seed){
   const g=++gen;
   phase='count';
+  closeDlg();                        // the first round: the lobby gives way to the countdown
   clearInterval(clock);clearTimeout(grace);clearTimeout(seedT);clearTimeout(tallyT);
   me={done:false};them={done:false,bad:0,late:0,claim:null,tally:null};seg=0;
   opp=G.engine.newVs(seed);oppK=0;sent=0;
@@ -483,15 +497,17 @@ function rematch(){
   else{send({t:'again'});rematchBtn.disabled=true;rematchBtn.textContent='Waiting…'}
 }
 function left(byMe,why){
-  const was=phase!=='idle';
+  const was=phase!=='idle',lobby=!dlg.hidden;   // the lobby is still up: the match never started
   if(byMe)send({t:'bye'});
   op++;gen++;phase='idle';round=0;opp=null;
   clearInterval(clock);clearTimeout(grace);clearTimeout(seedT);clearTimeout(tallyT);
   teardown();
   bar.hidden=true;resEl.hidden=true;countEl.hidden=true;countEl.classList.remove('word');
   G.endVs();
-  hint.textContent=why||(!byMe&&was?'Your friend left the match.':HINT);
-  if(!byMe&&!was&&!dlg.hidden)say('Your friend disconnected.');
+  // a match that never started says why in the lobby, back on the menu so trying again is one tap; one that
+  // did says it under the board. Leaving on purpose just closes the lobby.
+  if(lobby&&(why||!byMe)){hint.textContent=HINT;fail(why?'Your friend’s game stopped responding, so the match could not start. Try again.':'Your friend left or lost their connection before the match started. Try again.')}
+  else{hint.textContent=why||(!byMe&&was?'Your friend left the match.':HINT);closeDlg()}
 }
 // a round the friend's game broke ends with a plain message; the reason goes to the console
 function abort(why){
@@ -508,17 +524,24 @@ G.hooks.onMove=({i,r,c})=>{
 G.hooks.onOut=()=>finishMe('Out of moves.');
 
 /* buttons */
-// the button shows for a moment while a match is being set up: opening a room then would strand that match
+// opening a room while a match is starting would strand that match (the lobby covers the button then; this makes sure)
 $('vsBtn').addEventListener('click',()=>{if(phase!=='idle')return;openDlg();loadPeer().catch(()=>{});relay()});  // start fetching the library and relay while they choose
 $('vsClose').addEventListener('click',cancelDlg);
 $('create').addEventListener('click',()=>create());
 // a whole invite link pasted into the code box becomes its code (the box has no length limit: one would cut a link to "https")
 $('joinCode').addEventListener('input',e=>{const v=e.target.value;if(v.includes('#'))e.target.value=codeOf(v)});
 $('joinForm').addEventListener('submit',e=>{e.preventDefault();join($('joinCode').value)});
+const inviteLink=()=>location.href.split('#')[0]+'#'+$('roomCode').textContent;
+// phones get their share sheet (straight into a chat app), with Copy beside it; computers just copy
+if(navigator.share&&matchMedia('(pointer:coarse)').matches)$('shareLink').hidden=false;else $('copyLink').classList.add('go');
+$('shareLink').addEventListener('click',()=>{
+  navigator.share({title:'Gridpop',text:'Play me at Gridpop: same blocks for both, higher score wins!',url:inviteLink()})
+    .then(()=>say('Sent! Stay on this page: the game starts when your friend joins.'),e=>{if(e&&e.name!=='AbortError')$('copyLink').click()});
+});
 $('copyLink').addEventListener('click',()=>{
-  const link=location.href.split('#')[0]+'#'+$('roomCode').textContent;
+  const link=inviteLink();
   const fallback=()=>say('Copy this link: '+link);
-  try{navigator.clipboard.writeText(link).then(()=>say('Invite link copied. Send it to your friend.'),fallback)}catch(e){fallback()}
+  try{navigator.clipboard.writeText(link).then(()=>say('Invite link copied. Send it to your friend, then come back here.'),fallback)}catch(e){fallback()}
 });
 rematchBtn.addEventListener('click',rematch);
 $('leave').addEventListener('click',()=>left(true));

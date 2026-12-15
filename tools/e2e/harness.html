@@ -331,6 +331,17 @@ async function arm(w){
   Object.defineProperty(wsP,'onmessage',onm);wsP.send=sendWs;
   $a('leave').click();
   await until(()=>$a('vsBar').hidden&&$b2('vsBar').hidden,8000);
+
+  /* ---------- the host's game hangs just after the friend joins: neither lobby may wait forever ---------- */
+  a.__tamper=m=>m.t==='commit'?null:m;              // the round never starts
+  $a('vsBtn').click();$a('create').click();
+  ok=await until(()=>/^[A-Z0-9]{5}$/.test($a('roomCode').textContent)&&!$a('vsWait').hidden&&$a('roomCode').textContent!==code2,30000);
+  b2.location.hash=$a('roomCode').textContent;
+  const seated=await until(()=>$a('vsTitle').textContent==='Friend joined!'&&$b2('vsTitle').textContent==='Joined!',20000);
+  log(ok&&seated,'lobby: both screens show the friend is in ("'+$a('vsTitle').textContent+'" / "'+$b2('vsTitle').textContent+'")');
+  const gaveUp=await until(()=>!$a('vsDlg').hidden&&!$b2('vsDlg').hidden&&!$a('vsMenu').hidden&&!$b2('vsMenu').hidden&&/Try again/.test($a('vsStatus').textContent)&&/Try again/.test($b2('vsStatus').textContent),20000);
+  log(gaveUp&&$a('vsBar').hidden&&$b2('vsBar').hidden,'lobby: both go back to the menu with a plain reason when the round never starts ("'+$a('vsStatus').textContent+'" / "'+$b2('vsStatus').textContent+'")');
+  a.__tamper=null;$a('vsClose').click();$b2('vsClose').click();
   log(errs.length===0,'no script errors'+(errs.length?': '+errs.join(' | '):''));
   await report();
 })();

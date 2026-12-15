@@ -401,6 +401,17 @@ function start(data){
   if(st.over)showOver();
 }
 
+/* The loading screen goes once the game's fonts are in, so no text changes typeface under the player: at most
+   BOOT_MAX after the page opened, and not before BOOT_MIN, so a fast load shows it rather than flashing it. */
+const BOOT_MIN=500,BOOT_MAX=2000;
+{
+  const el=$('boot'),css=$('fontcss'),sleep=ms=>new Promise(r=>setTimeout(r,Math.max(0,ms)));
+  const sheet=new Promise(r=>{if(!css||css.media==='all')r();else{css.addEventListener('load',r);css.addEventListener('error',r)}});
+  const fonts=sheet.then(()=>document.fonts&&Promise.all(['1em "Titan One"','800 1em Figtree','600 1em Figtree'].map(f=>document.fonts.load(f))));
+  if(el)Promise.race([fonts,sleep(BOOT_MAX-performance.now())]).catch(()=>{}).then(()=>sleep(BOOT_MIN-performance.now()))
+    .then(()=>{el.classList.add('done');setTimeout(()=>el.remove(),400)});
+}
+
 /* hooks for versus.js */
 window.Gridpop={
   hooks,COLS,
