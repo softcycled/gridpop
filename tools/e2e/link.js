@@ -2,7 +2,7 @@
 // host makes a room, the guest opens the exact link the Copy button makes, and the match must start.
 // Unlike run.js this needs the real domain, because the relay passwords come from its /api/turn.
 //
-//   node tools/e2e/link.js                                   all three checks on https://gridpop-five.vercel.app
+//   node tools/e2e/link.js                                   all three checks on https://gridpopgame.vercel.app
 //   node tools/e2e/link.js --url=https://… --only=relay      one check, another address
 //
 //   direct  the plain case
@@ -13,7 +13,7 @@
 // Exits 0 only when every check passes.
 const{spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path');
 const{findBrowser,arg}=require('./browser.js');
-const URL0=(arg('url')||'https://gridpop-five.vercel.app/').replace(/#.*$/,'');
+const URL0=(arg('url')||'https://gridpopgame.vercel.app/').replace(/#.*$/,'');
 const ALL=['direct','away','relay'],RUN=arg('only')?arg('only').split(','):ALL;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const browserPath=findBrowser();

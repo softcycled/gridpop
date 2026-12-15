@@ -2,7 +2,7 @@
 // PeerJS cloud, including rounds where one side cheats. Needs Node and Edge or Chrome.
 //
 //   node tools/e2e/run.js                                     test the files in this repo
-//   node tools/e2e/run.js --live=https://gridpop-five.vercel.app   test what is deployed
+//   node tools/e2e/run.js --live=https://gridpopgame.vercel.app   test what is deployed
 //   node tools/e2e/run.js --browser="C:/path/to/chrome.exe"   pick the browser (or set BROWSER)
 //
 // The harness page (harness.html) and the game are served from one local address so the

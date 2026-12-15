@@ -2,7 +2,7 @@
 
 A block-placement puzzle for the browser: drop blocks onto an 8×8 grid and fill rows or columns to clear them. Play solo, or 1v1 a friend online with the same blocks: 2:30 rounds, and up to two 30-second overtimes when it is neck and neck.
 
-**Play:** https://gridpop-five.vercel.app
+**Play:** https://gridpopgame.vercel.app
 
 ## Files
 
@@ -27,7 +27,7 @@ Needs Node and Edge or Chrome (found automatically). The test opens two copies o
 
 ```
 node tools/e2e/run.js                                         # the files in this folder
-node tools/e2e/run.js --live=https://gridpop-five.vercel.app  # what is deployed
+node tools/e2e/run.js --live=https://gridpopgame.vercel.app   # what is deployed
 node tools/e2e/run.js --browser="C:/path/to/chrome.exe"       # pick the browser (or set BROWSER)
 ```
 
@@ -36,7 +36,7 @@ It prints one PASS or FAIL line per check and exits 0 only when every check pass
 The invite-link test runs on the real site as two separate people: the host makes a room, the friend opens the copied link, and the match must start. It checks the plain case, a host who left the page to send the link, and a match forced through the relay, as two phones on mobile data often need. Only the relay check notices a missing or broken relay: two screens on one computer otherwise always link directly.
 
 ```
-node tools/e2e/link.js                # https://gridpop-five.vercel.app, about 2 minutes
+node tools/e2e/link.js                # https://gridpopgame.vercel.app, about 2 minutes
 node tools/e2e/link.js --only=relay   # just the relay
 ```
 
