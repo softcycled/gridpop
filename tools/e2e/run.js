@@ -8,31 +8,13 @@
 // The harness page (harness.html) and the game are served from one local address so the
 // harness can drive both players. With --live every game file is downloaded from the site
 // as it is requested and compared with the local copy. Exits 0 when every check passes.
-const http=require('http'),https=require('https'),fs=require('fs'),os=require('os'),path=require('path'),{spawn,execSync}=require('child_process');
-const arg=name=>{const a=process.argv.find(x=>x.startsWith('--'+name+'='));return a?a.slice(name.length+3):null};
+const http=require('http'),https=require('https'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
+const{findBrowser,arg}=require('./browser.js');
 const root=path.resolve(__dirname,'..','..');
 const harness=path.join(__dirname,'harness.html');
 const live=arg('live')?arg('live').replace(/\/$/,''):null;
 const TIMEOUT=240000;
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
-
-function findBrowser(){
-  const given=arg('browser')||process.env.BROWSER;
-  if(given)return given;
-  const pf=process.env['ProgramFiles']||'C:/Program Files',pf86=process.env['ProgramFiles(x86)']||'C:/Program Files (x86)',local=process.env.LOCALAPPDATA||'';
-  const paths=[
-    path.join(pf86,'Microsoft/Edge/Application/msedge.exe'),path.join(pf,'Microsoft/Edge/Application/msedge.exe'),
-    path.join(pf,'Google/Chrome/Application/chrome.exe'),path.join(pf86,'Google/Chrome/Application/chrome.exe'),
-    local&&path.join(local,'Google/Chrome/Application/chrome.exe'),
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium'
-  ].filter(Boolean);
-  for(const p of paths)if(fs.existsSync(p))return p;
-  for(const name of ['google-chrome','google-chrome-stable','chromium','chromium-browser','microsoft-edge']){
-    try{const p=execSync('command -v '+name,{stdio:['ignore','pipe','ignore']}).toString().trim();if(p)return p}catch(e){}
-  }
-  return null;
-}
 
 const seen=new Set();
 function fromLive(rel,r){

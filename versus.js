@@ -1,5 +1,6 @@
-/* 1v1 online play over PeerJS (WebRTC). No server of our own: the free PeerJS cloud
-   introduces the two browsers, then they talk to each other directly.
+/* 1v1 online play over PeerJS (WebRTC). No game server of our own: the free PeerJS cloud
+   introduces the two browsers, then they talk to each other directly, or through Cloudflare's
+   relay when their networks cannot link directly (passwords from api/turn.js, see relay()).
    The library is loaded only when someone opens 1v1, so solo players never download it.
 
    Competitive integrity, without a server:
@@ -26,6 +27,11 @@ const PEER_SRCS=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cd
 const PEER_SRI='sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
 const PROTO=5;                      // bump when messages or the piece generator change; mismatched versions refuse to play
 const PRE='gridpop-room-';          // namespaces our room ids on the shared PeerJS server
+const RELAY_URL='api/turn';         // our Vercel function: short-lived relay passwords (they last 24 h)
+const RELAY_WAIT=4000;              // ms to wait for them before going on with direct links only
+const RELAY_KEEP=6*3600000;         // reuse them this long, so a room opened from an old tab still has hours left
+// used when the relay cannot be had: finds each side's public address, enough for most home networks
+const STUN=[{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.l.google.com:19302'}];
 /* Round length, chosen with a simulation of bots racing the clock on the same blocks: the better
    player wins as often in 2:30 as in 3:00. A finish within CLOSE goes to overtime while both
    players can still move, at most MAX_OT times, so no round runs past 3:30. About 1 in 12 evenly
@@ -96,9 +102,22 @@ function loadPeer(){
     .catch(e=>{lib=null;throw e});     // a later click tries both again
   return lib;
 }
+/* Phones on mobile data and many home routers cannot link directly and need a relay; the one PeerJS
+   ships with was shut down, so without ours those friends never connect. Never fails: if the function
+   cannot be reached (the game opened from a file, an outage), play goes on with direct links only. */
+let ice=null,iceAt=0,iceP=null;
+function relay(){
+  if(ice&&Date.now()-iceAt<RELAY_KEEP)return Promise.resolve();
+  if(!iceP)iceP=Promise.race([
+    fetch(RELAY_URL,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(j&&Array.isArray(j.iceServers)&&j.iceServers.length){ice=j.iceServers;iceAt=Date.now()}}),
+    new Promise(r=>setTimeout(r,RELAY_WAIT))
+  ]).catch(()=>{}).then(()=>{iceP=null;if(!ice)console.info('Gridpop 1v1: no relay, direct links only')});
+  return iceP;
+}
+const peerOpts=()=>({config:{iceServers:ice||STUN}});
 async function ready(){
   if(!window.crypto||!crypto.subtle){say('Online play needs a secure page. Open the game from its https link.');return false}
-  try{await loadPeer();return true}
+  try{await Promise.all([loadPeer(),relay()]);return true}
   catch(e){say('Online play could not load. Check your internet connection and try again.');return false}
 }
 function errText(err){
@@ -130,7 +149,7 @@ async function create(tries=0){
   if(!await ready()||my!==op)return;
   teardown();host=true;
   const code=newCode();
-  const p=peer=new Peer(PRE+code);
+  const p=peer=new Peer(PRE+code,peerOpts());
   let shown=false,rec=0;
   p.on('open',()=>{           // also fires again after a successful reconnect
     if(p!==peer)return;
@@ -183,7 +202,7 @@ async function join(raw){
 function joinTry(code,my,n,until){
   if(my!==op)return;
   teardown();
-  const p=peer=new Peer();
+  const p=peer=new Peer(peerOpts());
   let failed=false,opened=false,knock=0;
   const retry=why=>{
     failed=true;
@@ -490,7 +509,7 @@ G.hooks.onOut=()=>finishMe('Out of moves.');
 
 /* buttons */
 // the button shows for a moment while a match is being set up: opening a room then would strand that match
-$('vsBtn').addEventListener('click',()=>{if(phase!=='idle')return;openDlg();loadPeer().catch(()=>{})});  // start fetching the library while they choose
+$('vsBtn').addEventListener('click',()=>{if(phase!=='idle')return;openDlg();loadPeer().catch(()=>{});relay()});  // start fetching the library and relay while they choose
 $('vsClose').addEventListener('click',cancelDlg);
 $('create').addEventListener('click',()=>create());
 // a whole invite link pasted into the code box becomes its code (the box has no length limit: one would cut a link to "https")
