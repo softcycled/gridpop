@@ -17,5 +17,6 @@ module.exports=async(req,res)=>{
     const{iceServers}=await r.json();
     if(!Array.isArray(iceServers)||!iceServers.length)throw new Error('Cloudflare sent no servers');
     res.end(JSON.stringify({iceServers}));
-  }catch(e){console.error('turn:',e.message);res.statusCode=502;res.end('{}')}
+  // the reason (never a secret) goes in the reply too, so a broken setup can be diagnosed without the Vercel logs
+  }catch(e){console.error('turn:',e.message);res.statusCode=502;res.end(JSON.stringify({why:e.message,node:process.version}))}
 };
